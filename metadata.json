@@ -1,0 +1,6 @@
+{
+  "name": "WayFlow Urban Mobility",
+  "description": "Live traffic alerts, crowd-sourced hazard reporting, bus lane monitoring, congestion-based rerouting, and 360° bike route exploration across desktop and mobile.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
