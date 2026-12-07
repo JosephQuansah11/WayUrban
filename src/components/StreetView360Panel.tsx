@@ -2,17 +2,11 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useMapsLibrary} from '@vis.gl/react-google-maps';
 import {
   AlertTriangle,
-  ChevronLeft,
-  ChevronRight,
-  Compass,
   Expand,
   Film,
   Loader2,
   MapPinOff,
   Minimize2,
-  Pause,
-  Play,
-  RotateCcw,
   X,
 } from 'lucide-react';
 import type {
@@ -20,11 +14,12 @@ import type {
   HazardReport,
   StreetViewPoint,
 } from '../types/mobility';
+import {checkAndDispatchQuotaError, haversineMeters} from '../utils/geo';
+import {buildTrip360Keyframes} from '../utils/transit';
 import {
-  buildTrip360Keyframes,
-  checkAndDispatchQuotaError,
-  haversineMeters,
-} from '../utils/geo';
+  Trip360TimelineControls,
+  type VideoPlaybackSpeed,
+} from './streetview/Trip360TimelineControls';
 
 interface StreetView360PanelProps {
   point: StreetViewPoint | null;
@@ -33,8 +28,6 @@ interface StreetView360PanelProps {
   onPointChange: (pt: StreetViewPoint) => void;
   onClose: () => void;
 }
-
-type PlaybackSpeed = 1 | 2 | 4;
 
 export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
   point,
@@ -49,12 +42,14 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
   const serviceRef = useRef<google.maps.StreetViewService | null>(null);
   const panoCacheRef = useRef<Record<string, {pano: string; desc: string}>>({});
 
-  const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
-  const [panoAddress, setPanoAddress] = useState<string>('');
+  const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable'>(
+    'loading'
+  );
+  const [panoAddress, setPanoAddress] = useState('');
   const [isPlayingVideo, setIsPlayingVideo] = useState(
     Boolean(point?.autoplay)
   );
-  const [speed, setSpeed] = useState<PlaybackSpeed>(2);
+  const [speed, setSpeed] = useState<VideoPlaybackSpeed>(2);
   const [sweep360, setSweep360] = useState(true);
   const [isCinema, setIsCinema] = useState(false);
 
@@ -63,7 +58,6 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
     [activeRoute]
   );
 
-  // Determine active frame index from point.frameIndex or closest stepIndex
   const currentFrameIndex = useMemo(() => {
     if (keyframes.length === 0) return -1;
     if (
@@ -85,7 +79,6 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
   const activeFrame =
     currentFrameIndex >= 0 ? keyframes[currentFrameIndex] ?? null : null;
 
-  // Trigger autoplay if a caller passes autoplay: true
   useEffect(() => {
     if (point?.autoplay && keyframes.length > 0) {
       setIsPlayingVideo(true);
@@ -97,8 +90,10 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
     return hazards.filter(
       (h) =>
         h.status === 'active' &&
-        haversineMeters({lat: point.lat, lng: point.lng}, {lat: h.lat, lng: h.lng}) <=
-          180
+        haversineMeters(
+          {lat: point.lat, lng: point.lng},
+          {lat: h.lat, lng: h.lng}
+        ) <= 180
     );
   }, [point, hazards]);
 
@@ -119,7 +114,6 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
     [keyframes, onPointChange]
   );
 
-  // Full-trip 360° video playback loop across all walk, tram, bus, train, bike segments
   useEffect(() => {
     if (!isPlayingVideo || keyframes.length === 0) return;
     const intervalMs = speed === 4 ? 1200 : speed === 2 ? 2000 : 3400;
@@ -135,7 +129,6 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
     return () => window.clearInterval(timer);
   }, [isPlayingVideo, speed, keyframes.length, currentFrameIndex, goToFrame]);
 
-  // Smooth 360° panoramic camera sweep while video plays
   useEffect(() => {
     if (!isPlayingVideo || !sweep360 || status !== 'ready') return;
     const panTimer = window.setInterval(() => {
@@ -150,7 +143,6 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
     return () => window.clearInterval(panTimer);
   }, [isPlayingVideo, sweep360, status]);
 
-  // Initialize StreetViewPanorama & StreetViewService once
   useEffect(() => {
     if (!streetViewLib || !containerRef.current) return;
 
@@ -203,9 +195,7 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
 
     if (cached) {
       const pano = panoramaRef.current;
-      if (pano.getPano() !== cached.pano) {
-        pano.setPano(cached.pano);
-      }
+      if (pano.getPano() !== cached.pano) pano.setPano(cached.pano);
       pano.setPov({heading: pointHeading, pitch: 2});
       pano.setVisible(true);
       setPanoAddress(cached.desc || point?.label || 'Street View 360°');
@@ -245,9 +235,7 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
 
         const desc = loc.description || point?.label || 'Street View 360°';
         panoCacheRef.current[cacheKey] = {pano: loc.pano, desc};
-        if (pano.getPano() !== loc.pano) {
-          pano.setPano(loc.pano);
-        }
+        if (pano.getPano() !== loc.pano) pano.setPano(loc.pano);
         pano.setPov({heading: pointHeading, pitch: 2});
         pano.setVisible(true);
         setPanoAddress(desc);
@@ -261,13 +249,11 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
     };
 
     void loadPanorama();
-
     return () => {
       cancelled = true;
     };
   }, [streetViewLib, pointLat, pointLng, pointHeading, point?.label]);
 
-  // If playing video and hitting a tunnel/off-road gap without Street View, advance smoothly
   useEffect(() => {
     if (
       !isPlayingVideo ||
@@ -285,7 +271,7 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
 
   if (!point) return null;
 
-  const tramOrTransitFramesCount = keyframes.filter(
+  const tramOrTransitCount = keyframes.filter(
     (k) => k.isTramOrTransit
   ).length;
 
@@ -296,7 +282,6 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
         isCinema ? 'lg:w-[560px] xl:w-[640px]' : ''
       }`}
     >
-      {/* Header */}
       <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3.5 py-2.5 dark:border-slate-800">
         <div className="flex min-w-0 items-center gap-2">
           <span
@@ -324,7 +309,7 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => setIsCinema((c) => !c)}
@@ -352,13 +337,12 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
         </div>
       </div>
 
-      {/* 360° Interactive Video Viewport */}
       <div
         className={`relative w-full bg-slate-950 ${
           isCinema ? 'h-64 sm:h-80 lg:h-96' : 'h-52 sm:h-60 lg:h-68'
         }`}
       >
-        <div ref={containerRef} className="h-full w-full min-h-[200px]" />
+        <div ref={containerRef} className="h-full min-h-[200px] w-full" />
 
         {status === 'loading' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/75 text-white">
@@ -383,7 +367,6 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
           </div>
         )}
 
-        {/* Active Segment / Stop Video HUD */}
         {activeFrame?.stopNote && (
           <div
             className={`pointer-events-none absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 rounded-xl border border-white/15 px-3 py-2 text-xs font-semibold text-white shadow-lg backdrop-blur-md ${
@@ -397,7 +380,7 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
               />
               <span className="truncate">{activeFrame.stopNote}</span>
             </div>
-            <span className="font-mono text-[11px] opacity-90 shrink-0 tabular-nums">
+            <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-90">
               {Math.round(activeFrame.progress01 * 100)}%
             </span>
           </div>
@@ -413,141 +396,22 @@ export const StreetView360Panel: React.FC<StreetView360PanelProps> = ({
         )}
       </div>
 
-      {/* Video Timeline, Tram Capture Segments & Playback Controls */}
-      {keyframes.length > 0 && (
-        <div className="flex flex-col gap-2.5 border-t border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950">
-          {activeFrame && (
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="truncate font-medium text-slate-800 dark:text-slate-200">
-                {activeFrame.instruction}
-              </span>
-              <span className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                Frame {currentFrameIndex + 1}/{keyframes.length}
-                {tramOrTransitFramesCount > 0
-                  ? ` · ${tramOrTransitFramesCount} transit`
-                  : ''}
-              </span>
-            </div>
-          )}
-
-          {/* Color-coded segmented trip timeline + interactive scrub slider */}
-          <div className="space-y-1">
-            <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-              {keyframes.map((kf, idx) => (
-                <button
-                  key={`seg-${kf.index}`}
-                  type="button"
-                  onClick={() => goToFrame(idx)}
-                  title={`${kf.modeLabel}: ${kf.stopNote || kf.instruction}`}
-                  className="h-full flex-1 transition-opacity"
-                  style={{
-                    backgroundColor: kf.color,
-                    opacity: idx <= currentFrameIndex ? 1 : 0.28,
-                  }}
-                />
-              ))}
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(0, keyframes.length - 1)}
-              value={Math.max(0, currentFrameIndex)}
-              onChange={(e) => goToFrame(Number(e.target.value))}
-              aria-label="Scrub 360 trip video timeline"
-              className="h-1.5 w-full cursor-pointer accent-emerald-600"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => goToFrame(0)}
-                className="flex min-h-[36px] items-center justify-center rounded-lg border border-slate-200 bg-white px-2 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                title="Restart 360° trip video"
-                aria-label="Restart 360° trip video"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  goToFrame(currentFrameIndex <= 0 ? 0 : currentFrameIndex - 1)
-                }
-                disabled={currentFrameIndex <= 0}
-                className="flex min-h-[36px] items-center justify-center rounded-lg border border-slate-200 bg-white px-2.5 text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                aria-label="Previous 360 frame"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (currentFrameIndex >= keyframes.length - 1) {
-                  goToFrame(0);
-                }
-                setIsPlayingVideo((p) => !p);
-              }}
-              className="flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 whitespace-nowrap"
-            >
-              {isPlayingVideo ? (
-                <>
-                  <Pause className="h-3.5 w-3.5" />
-                  <span>Pause 360° Video</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-3.5 w-3.5" />
-                  <span>Play 360° Trip Video</span>
-                </>
-              )}
-            </button>
-
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() =>
-                  setSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))
-                }
-                className="min-h-[36px] rounded-lg border border-slate-200 bg-white px-2 font-mono text-[11px] font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                title="Change 360° video playback speed"
-              >
-                {speed}x
-              </button>
-              <button
-                type="button"
-                onClick={() => setSweep360((v) => !v)}
-                className={`flex min-h-[36px] items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-colors ${
-                  sweep360
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                    : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-                }`}
-                title="Toggle automatic 360° camera panning"
-              >
-                <Compass className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">360°</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  goToFrame(
-                    currentFrameIndex < 0
-                      ? 0
-                      : Math.min(keyframes.length - 1, currentFrameIndex + 1)
-                  )
-                }
-                disabled={currentFrameIndex >= keyframes.length - 1}
-                className="flex min-h-[36px] items-center justify-center rounded-lg border border-slate-200 bg-white px-2.5 text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                aria-label="Next 360 frame"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Trip360TimelineControls
+        keyframes={keyframes}
+        currentFrameIndex={currentFrameIndex}
+        activeFrame={activeFrame}
+        tramOrTransitCount={tramOrTransitCount}
+        isPlayingVideo={isPlayingVideo}
+        speed={speed}
+        sweep360={sweep360}
+        onGoToFrame={goToFrame}
+        onTogglePlay={() => {
+          if (currentFrameIndex >= keyframes.length - 1) goToFrame(0);
+          setIsPlayingVideo((p) => !p);
+        }}
+        onCycleSpeed={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))}
+        onToggleSweep={() => setSweep360((v) => !v)}
+      />
     </section>
   );
 };

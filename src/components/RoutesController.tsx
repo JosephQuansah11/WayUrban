@@ -1,22 +1,19 @@
 import {useEffect, useRef} from 'react';
 import {useMap, useMapsLibrary} from '@vis.gl/react-google-maps';
+import {
+  buildComputedRouteOptions,
+  getAllowedTransitModes,
+} from '../services/routesService';
 import type {
   BusCorridor,
   ComputedRouteOption,
-  FinalTransitStopInfo,
   HazardReport,
-  RouteStepInfo,
-  TransitSegmentInfo,
   TransitSubMode,
   TransitVehicleKind,
   TravelModeKey,
 } from '../types/mobility';
-import {
-  checkAndDispatchQuotaError,
-  classifyTransitVehicle,
-  getTransitSegmentColor,
-  minDistanceToPathMeters,
-} from '../utils/geo';
+import {checkAndDispatchQuotaError} from '../utils/geo';
+import {classifyTransitVehicle, getTransitSegmentColor} from '../utils/transit';
 
 interface RoutesControllerProps {
   origin: {lat: number; lng: number} | null;
@@ -38,26 +35,6 @@ interface RoutesControllerProps {
 type ComputeRoutesPromise = ReturnType<
   typeof google.maps.routes.Route.computeRoutes
 >;
-
-function toLatLngLiteral(
-  pt:
-    | google.maps.LatLng
-    | google.maps.LatLngLiteral
-    | google.maps.LatLngAltitude
-    | google.maps.routes.DirectionalLocation
-    | null
-    | undefined
-): {lat: number; lng: number} | null {
-  if (!pt) return null;
-  const anyPt = pt as unknown as {
-    lat: number | (() => number);
-    lng: number | (() => number);
-  };
-  const lat = typeof anyPt.lat === 'function' ? anyPt.lat() : Number(anyPt.lat);
-  const lng = typeof anyPt.lng === 'function' ? anyPt.lng() : Number(anyPt.lng);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  return {lat, lng};
-}
 
 export function RoutesController({
   origin,
@@ -109,170 +86,6 @@ export function RoutesController({
   const destLat = destination?.lat ?? null;
   const destLng = destination?.lng ?? null;
 
-  const buildComputedOptions = (
-    routes: google.maps.routes.Route[]
-  ): ComputedRouteOption[] => {
-    return routes.map((route, idx) => {
-      const pathCoords = (route.path ?? [])
-        .map((pt) => toLatLngLiteral(pt))
-        .filter((pt): pt is {lat: number; lng: number} => pt !== null);
-
-      const steps: RouteStepInfo[] = [];
-      const transitSegments: TransitSegmentInfo[] = [];
-      const kindCounts: Record<TransitVehicleKind, number> = {
-        bus: 0,
-        tram: 0,
-        train: 0,
-        metro: 0,
-        other: 0,
-      };
-
-      (route.legs ?? []).forEach((leg) => {
-        (leg.steps ?? []).forEach((step) => {
-          const sLoc = toLatLngLiteral(step.startLocation);
-          const eLoc = toLatLngLiteral(step.endLocation);
-          if (!sLoc || !eLoc) return;
-
-          const stepPath = (step.path ?? [])
-            .map((pt) => toLatLngLiteral(pt))
-            .filter((pt): pt is {lat: number; lng: number} => pt !== null);
-          const resolvedStepPath = stepPath.length >= 2 ? stepPath : [sLoc, eLoc];
-
-          let transitInfo: TransitSegmentInfo | null = null;
-          if (step.transitDetails) {
-            const td = step.transitDetails;
-            const line = td.transitLine;
-            const {kind, label} = classifyTransitVehicle(
-              line?.vehicle?.vehicleType,
-              line?.vehicle?.name
-            );
-            const occurrence = kindCounts[kind];
-            kindCounts[kind] = occurrence + 1;
-            const color = getTransitSegmentColor(kind, occurrence);
-            const lineCode =
-              line?.shortName || td.tripShortText || line?.name || label;
-            const lineName = line?.name || `${label} ${lineCode}`;
-
-            transitInfo = {
-              id: `transit-${idx}-${steps.length}`,
-              stepIndex: steps.length,
-              vehicleKind: kind,
-              vehicleLabel: label,
-              lineCode,
-              tripNumber: td.tripShortText ?? null,
-              lineName,
-              agencyName: line?.agencies?.[0]?.name ?? null,
-              headsign: td.headsign ?? null,
-              color,
-              path: resolvedStepPath,
-              departureStopName: td.departureStop?.name ?? null,
-              departureStopLocation: toLatLngLiteral(td.departureStop?.location),
-              arrivalStopName: td.arrivalStop?.name ?? null,
-              arrivalStopLocation: toLatLngLiteral(td.arrivalStop?.location),
-              departureTimeMs: td.departureTime
-                ? td.departureTime.getTime()
-                : null,
-              arrivalTimeMs: td.arrivalTime ? td.arrivalTime.getTime() : null,
-              headwayMinutes:
-                td.headwayMillis && Number.isFinite(td.headwayMillis)
-                  ? Math.max(1, Math.round(td.headwayMillis / 60000))
-                  : null,
-              stopCount: td.stopCount ?? 0,
-              isLastTransitLeg: false,
-            };
-            transitSegments.push(transitInfo);
-          }
-
-          steps.push({
-            instruction: step.instructions || 'Continue along route',
-            maneuver: step.maneuver || 'STRAIGHT',
-            distanceMeters: step.distanceMeters ?? 0,
-            durationMillis: step.staticDurationMillis ?? 0,
-            startLocation: sLoc,
-            endLocation: eLoc,
-            path: resolvedStepPath,
-            travelMode: step.travelMode ?? undefined,
-            transit: transitInfo,
-          });
-        });
-      });
-
-      let finalTransitStop: FinalTransitStopInfo | null = null;
-      if (transitSegments.length > 0) {
-        const lastSeg = transitSegments[transitSegments.length - 1];
-        lastSeg.isLastTransitLeg = true;
-        const trailingMs = steps
-          .slice(lastSeg.stepIndex + 1)
-          .reduce((acc, s) => acc + (s.durationMillis || 0), 0);
-        finalTransitStop = {
-          stopName: lastSeg.arrivalStopName || 'Final stop',
-          lineLabel: `${lastSeg.vehicleLabel} ${lastSeg.lineCode}`,
-          vehicleKind: lastSeg.vehicleKind,
-          color: lastSeg.color,
-          arrivalTimeMs: lastSeg.arrivalTimeMs,
-          location: lastSeg.arrivalStopLocation,
-          walkingMinutesAfter: Math.round(trailingMs / 60000),
-        };
-      }
-
-      const durationMillis = route.durationMillis ?? route.staticDurationMillis ?? 0;
-      const staticDurationMillis = route.staticDurationMillis ?? durationMillis;
-      const trafficDelayMinutes = Math.max(
-        0,
-        Math.round((durationMillis - staticDurationMillis) / 60000)
-      );
-
-      const hazardsNearby = hazardsRef.current.filter((hz) => {
-        if (hz.status !== 'active') return false;
-        if (travelMode === 'BICYCLING' && hz.laneAffected === 'bus_lane') {
-          return false;
-        }
-        return minDistanceToPathMeters({lat: hz.lat, lng: hz.lng}, pathCoords) <= 180;
-      });
-
-      const busCorridorAlerts = busCorridorsRef.current.filter((corridor) => {
-        if (corridor.status === 'clear') return false;
-        return corridor.path.some(
-          (pt) => minDistanceToPathMeters(pt, pathCoords) <= 140
-        );
-      });
-
-      const hazardPenalty = hazardsNearby.reduce((acc, h) => {
-        return acc + (h.severity === 'severe' ? 8 : h.severity === 'moderate' ? 4 : 1);
-      }, 0);
-
-      const congestionScore =
-        Math.round(durationMillis / 60000) + trafficDelayMinutes + hazardPenalty;
-
-      const labels = (route.routeLabels ?? []).map(String);
-      const summaryLabel =
-        idx === 0
-          ? 'Primary Route'
-          : labels.includes('SHORTER_DISTANCE')
-            ? 'Shorter Alternate'
-            : `Alternate ${idx}`;
-
-      return {
-        index: idx,
-        summaryLabel,
-        routeLabels: labels,
-        distanceMeters: route.distanceMeters ?? 0,
-        durationMillis,
-        staticDurationMillis,
-        trafficDelayMinutes,
-        path: pathCoords,
-        steps,
-        transitSegments,
-        finalTransitStop,
-        hazardsNearby,
-        busCorridorAlerts,
-        congestionScore,
-        viewport: route.viewport ?? null,
-        rawRoute: route,
-      };
-    });
-  };
-
   const renderPolylines = (
     routes: google.maps.routes.Route[],
     activeIdx: number,
@@ -293,7 +106,6 @@ export function RoutesController({
 
     const created: google.maps.Polyline[] = [];
 
-    // Draw inactive alternatives first, active route last so it sits on top
     routes.forEach((route, idx) => {
       if (idx === activeIdx) return;
       const lines = route.createPolylines();
@@ -332,10 +144,9 @@ export function RoutesController({
               );
               const occ = segmentCounts[kind];
               segmentCounts[kind] = occ + 1;
-              const segColor = getTransitSegmentColor(kind, occ);
               return {
                 ...defaults,
-                strokeColor: segColor,
+                strokeColor: getTransitSegmentColor(kind, occ),
                 strokeOpacity: 0.96,
                 strokeWeight: 8,
                 zIndex: 12,
@@ -413,8 +224,15 @@ export function RoutesController({
     const effectiveSubMode = travelMode === 'TRANSIT' ? transitSubMode : 'ALL';
     const requestKey = `${originLat.toFixed(5)},${originLng.toFixed(5)}->${destLat.toFixed(5)},${destLng.toFixed(5)}:${travelMode}:${effectiveSubMode}:${avoidTolls}:${avoidHighways}:${refreshNonce}`;
 
-    if (lastFetchedKeyRef.current === requestKey && rawRoutesRef.current.length > 0) {
-      renderPolylines(rawRoutesRef.current, selectedRouteIndexRef.current, false);
+    if (
+      lastFetchedKeyRef.current === requestKey &&
+      rawRoutesRef.current.length > 0
+    ) {
+      renderPolylines(
+        rawRoutesRef.current,
+        selectedRouteIndexRef.current,
+        false
+      );
       onLoadingChangeRef.current(false);
       return;
     }
@@ -430,14 +248,10 @@ export function RoutesController({
       polylinesRef.current = [];
       lastFetchedKeyRef.current = null;
 
-      const allowedTransitModes: google.maps.TransitModeString[] | null =
-        travelMode === 'TRANSIT' && transitSubMode !== 'ALL'
-          ? transitSubMode === 'BUS'
-            ? ['BUS']
-            : transitSubMode === 'TRAM'
-              ? ['LIGHT_RAIL', 'SUBWAY']
-              : ['TRAIN', 'RAIL']
-          : null;
+      const allowedTransitModes = getAllowedTransitModes(
+        travelMode,
+        transitSubMode
+      );
 
       const request: google.maps.routes.ComputeRoutesRequest = {
         origin: {lat: originLat, lng: originLng},
@@ -491,13 +305,21 @@ export function RoutesController({
         if (!routes || routes.length === 0) {
           rawRoutesRef.current = [];
           onRoutesComputedRef.current([]);
-          onErrorRef.current('No route found between these points for this travel mode.');
+          onErrorRef.current(
+            'No route found between these points for this travel mode.'
+          );
           return;
         }
 
         rawRoutesRef.current = routes;
-        const computed = buildComputedOptions(routes);
-        onRoutesComputedRef.current(computed);
+        onRoutesComputedRef.current(
+          buildComputedRouteOptions(
+            routes,
+            travelMode,
+            hazardsRef.current,
+            busCorridorsRef.current
+          )
+        );
         renderPolylines(routes, 0, true);
       })
       .catch((err: unknown) => {
@@ -510,11 +332,11 @@ export function RoutesController({
         rawRoutesRef.current = [];
         onRoutesComputedRef.current([]);
         checkAndDispatchQuotaError(err);
-        const msg =
+        onErrorRef.current(
           err instanceof Error
             ? err.message
-            : 'Unable to calculate routes right now.';
-        onErrorRef.current(msg);
+            : 'Unable to calculate routes right now.'
+        );
         console.error('Route calculation halted:', err);
       });
 
@@ -535,12 +357,17 @@ export function RoutesController({
     refreshNonce,
   ]);
 
-  // Re-evaluate hazard intersection & redraw active polyline highlight when selectedRouteIndex or hazards change (without re-calling Routes API!)
   useEffect(() => {
     if (rawRoutesRef.current.length === 0) return;
     renderPolylines(rawRoutesRef.current, selectedRouteIndex, false);
-    const updated = buildComputedOptions(rawRoutesRef.current);
-    onRoutesComputedRef.current(updated);
+    onRoutesComputedRef.current(
+      buildComputedRouteOptions(
+        rawRoutesRef.current,
+        travelMode,
+        hazards,
+        busCorridors
+      )
+    );
   }, [selectedRouteIndex, hazards, busCorridors]);
 
   useEffect(() => {

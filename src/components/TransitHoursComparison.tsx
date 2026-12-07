@@ -8,69 +8,32 @@ import {
   TrainFront,
   TramFront,
 } from 'lucide-react';
+import {BELGIUM_MODE_SPECS} from '../constants/mobility';
+import {fetchTransitModeComparisons} from '../services/routesService';
 import type {
   TransitComparisonItem,
   TransitSubMode,
   TravelModeKey,
 } from '../types/mobility';
 import {
-  checkAndDispatchQuotaError,
   formatArrivalClock,
   formatDistance,
   formatDuration,
   formatHoursDecimal,
-} from '../utils/geo';
+} from '../utils/formatters';
+import {rankFastestEasiestMode} from '../utils/transit';
+import {SectionCard} from './ui/SectionCard';
 
 interface TransitHoursComparisonProps {
   origin: {lat: number; lng: number} | null;
   destination: {lat: number; lng: number} | null;
   activeTravelMode: TravelModeKey;
   activeTransitSubMode: TransitSubMode;
-  onSelectMode: (travelMode: TravelModeKey, transitSubMode: TransitSubMode) => void;
+  onSelectMode: (
+    travelMode: TravelModeKey,
+    transitSubMode: TransitSubMode
+  ) => void;
 }
-
-interface ComparisonSpec {
-  id: TransitComparisonItem['id'];
-  label: string;
-  operatorHint: string;
-  travelMode: TravelModeKey;
-  transitSubMode: TransitSubMode;
-  allowedTransitModes?: google.maps.TransitModeString[];
-}
-
-const BELGIUM_MODE_SPECS: ComparisonSpec[] = [
-  {
-    id: 'bus',
-    label: 'Bus',
-    operatorHint: 'STIB · De Lijn · TEC',
-    travelMode: 'TRANSIT',
-    transitSubMode: 'BUS',
-    allowedTransitModes: ['BUS'],
-  },
-  {
-    id: 'tram',
-    label: 'Tram',
-    operatorHint: 'STIB · De Lijn Tram',
-    travelMode: 'TRANSIT',
-    transitSubMode: 'TRAM',
-    allowedTransitModes: ['LIGHT_RAIL', 'SUBWAY'],
-  },
-  {
-    id: 'train',
-    label: 'Train',
-    operatorHint: 'SNCB / NMBS Rail',
-    travelMode: 'TRANSIT',
-    transitSubMode: 'TRAIN',
-    allowedTransitModes: ['TRAIN', 'RAIL'],
-  },
-  {
-    id: 'city_bike',
-    label: 'City Bike',
-    operatorHint: 'Villo! · Velo · Blue-bike',
-    travelMode: 'BICYCLING',
-    transitSubMode: 'ALL',
-  },
-];
 
 function buildLoadingItems(): TransitComparisonItem[] {
   return BELGIUM_MODE_SPECS.map((spec) => ({
@@ -87,32 +50,7 @@ function buildLoadingItems(): TransitComparisonItem[] {
   }));
 }
 
-function extractTransitDetails(route: google.maps.routes.Route): {
-  lineSummary: string | null;
-  transferCount: number;
-} {
-  const lines: string[] = [];
-  let transitLegCount = 0;
-
-  for (const leg of route.legs ?? []) {
-    for (const step of leg.steps ?? []) {
-      const line = step.transitDetails?.transitLine;
-      if (!line) continue;
-      transitLegCount += 1;
-      const code = line.shortName || line.name;
-      if (code && !lines.includes(code)) {
-        lines.push(code);
-      }
-    }
-  }
-
-  return {
-    lineSummary: lines.length > 0 ? lines.slice(0, 3).join(' → ') : null,
-    transferCount: Math.max(0, transitLegCount - 1),
-  };
-}
-
-function renderModeIcon(id: TransitComparisonItem['id']) {
+function renderComparisonIcon(id: TransitComparisonItem['id']) {
   switch (id) {
     case 'bus':
       return <Bus className="h-4 w-4 text-[#EA580C]" />;
@@ -121,7 +59,9 @@ function renderModeIcon(id: TransitComparisonItem['id']) {
     case 'train':
       return <TrainFront className="h-4 w-4 text-[#1D4ED8]" />;
     case 'city_bike':
-      return <Bike className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />;
+      return (
+        <Bike className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+      );
   }
 }
 
@@ -180,130 +120,26 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
     inFlightKeyRef.current = fullKey;
     setItems(buildLoadingItems());
 
-    const run = async () => {
-      const settled = await Promise.allSettled(
-        BELGIUM_MODE_SPECS.map(async (spec): Promise<TransitComparisonItem> => {
-          const request: google.maps.routes.ComputeRoutesRequest = {
-            origin: {lat: originLat, lng: originLng},
-            destination: {lat: destLat, lng: destLng},
-            travelMode: spec.travelMode,
-            computeAlternativeRoutes: false,
-            fields: [
-              'distanceMeters',
-              'durationMillis',
-              'staticDurationMillis',
-              'legs',
-            ],
-            internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
-            ...(spec.allowedTransitModes
-              ? {
-                  transitPreference: {
-                    allowedTransitModes: spec.allowedTransitModes,
-                  },
-                }
-              : {}),
-          };
-
-          const {routes} = await routesLib.Route.computeRoutes(request);
-          const first = routes?.[0];
-          if (!first) {
-            return {
-              id: spec.id,
-              label: spec.label,
-              operatorHint: spec.operatorHint,
-              travelMode: spec.travelMode,
-              transitSubMode: spec.transitSubMode,
-              status: 'unavailable',
-              durationMillis: null,
-              distanceMeters: null,
-              lineSummary: null,
-              transferCount: 0,
-            };
-          }
-
-          const durationMillis =
-            first.durationMillis ?? first.staticDurationMillis ?? null;
-          const transitInfo =
-            spec.travelMode === 'TRANSIT'
-              ? extractTransitDetails(first)
-              : {lineSummary: null, transferCount: 0};
-
-          return {
-            id: spec.id,
-            label: spec.label,
-            operatorHint: spec.operatorHint,
-            travelMode: spec.travelMode,
-            transitSubMode: spec.transitSubMode,
-            status: durationMillis !== null ? 'ready' : 'unavailable',
-            durationMillis,
-            distanceMeters: first.distanceMeters ?? null,
-            lineSummary: transitInfo.lineSummary,
-            transferCount: transitInfo.transferCount,
-          };
-        })
-      );
-
+    void fetchTransitModeComparisons(
+      routesLib,
+      {lat: originLat, lng: originLng},
+      {lat: destLat, lng: destLng}
+    ).then((resolved) => {
       if (cancelled) return;
       inFlightKeyRef.current = null;
       lastFetchedKeyRef.current = fullKey;
-
-      const resolved: TransitComparisonItem[] = settled.map((res, idx) => {
-        const spec = BELGIUM_MODE_SPECS[idx];
-        if (res.status === 'fulfilled') {
-          return res.value;
-        }
-        checkAndDispatchQuotaError(res.reason);
-        return {
-          id: spec.id,
-          label: spec.label,
-          operatorHint: spec.operatorHint,
-          travelMode: spec.travelMode,
-          transitSubMode: spec.transitSubMode,
-          status: 'error',
-          durationMillis: null,
-          distanceMeters: null,
-          lineSummary: null,
-          transferCount: 0,
-          errorMessage:
-            res.reason instanceof Error
-              ? res.reason.message
-              : 'Transit lookup unavailable',
-        };
-      });
-
-      const hasSuccess = resolved.some((item) => item.status === 'ready');
-      if (hasSuccess) {
+      if (resolved.some((item) => item.status === 'ready')) {
         cacheRef.current[pairKey] = resolved;
       }
       setItems(resolved);
-    };
-
-    void run();
+    });
 
     return () => {
       cancelled = true;
     };
   }, [routesLib, originLat, originLng, destLat, destLng, calcNonce]);
 
-  const fastestEasiest = useMemo(() => {
-    const ready = items.filter(
-      (i) => i.status === 'ready' && i.durationMillis !== null
-    );
-    if (ready.length === 0) return null;
-    // Rank by duration (minutes) + transfer ease penalty (6 min per transfer) + long bike distance penalty
-    const scored = [...ready].sort((a, b) => {
-      const aMins = (a.durationMillis ?? 0) / 60000;
-      const bMins = (b.durationMillis ?? 0) / 60000;
-      const aTransfers = (a.transferCount ?? 0) * 6;
-      const bTransfers = (b.transferCount ?? 0) * 6;
-      const aBikePenalty =
-        a.id === 'city_bike' && (a.distanceMeters ?? 0) > 25000 ? 45 : 0;
-      const bBikePenalty =
-        b.id === 'city_bike' && (b.distanceMeters ?? 0) > 25000 ? 45 : 0;
-      return aMins + aTransfers + aBikePenalty - (bMins + bTransfers + bBikePenalty);
-    });
-    return scored[0] ?? null;
-  }, [items]);
+  const fastestEasiest = useMemo(() => rankFastestEasiestMode(items), [items]);
 
   if (!origin || !destination) {
     return null;
@@ -312,9 +148,10 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
   const isLoadingAny = items.some((i) => i.status === 'loading');
 
   return (
-    <section
-      aria-label="Belgium Transit Arrival Hours"
-      className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900"
+    <SectionCard
+      as="section"
+      ariaLabel="Belgium Transit Arrival Hours"
+      className="space-y-2.5"
     >
       <div className="flex items-center justify-between gap-2">
         <div>
@@ -332,7 +169,9 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
           className="flex min-h-[32px] items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           title="Refresh transit arrival hours"
         >
-          <RefreshCw className={`h-3 w-3 ${isLoadingAny ? 'animate-spin' : ''}`} />
+          <RefreshCw
+            className={`h-3 w-3 ${isLoadingAny ? 'animate-spin' : ''}`}
+          />
           <span>Refresh</span>
         </button>
       </div>
@@ -344,7 +183,7 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
               <Sparkles className="h-3.5 w-3.5 shrink-0" />
               <span>Fastest &amp; Easiest: {fastestEasiest.label}</span>
             </div>
-            <div className="font-mono text-[11px] text-emerald-700 tabular-nums dark:text-emerald-400">
+            <div className="font-mono text-[11px] tabular-nums text-emerald-700 dark:text-emerald-400">
               {formatHoursDecimal(fastestEasiest.durationMillis)} ·{' '}
               {(fastestEasiest.transferCount ?? 0) === 0
                 ? 'Direct'
@@ -362,7 +201,7 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
                 fastestEasiest.transitSubMode
               )
             }
-            className="min-h-[32px] shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 whitespace-nowrap"
+            className="min-h-[32px] shrink-0 whitespace-nowrap rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
           >
             Choose
           </button>
@@ -397,7 +236,7 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
             >
               <div className="flex min-w-0 flex-1 items-start gap-2.5">
                 <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800">
-                  {renderModeIcon(item.id)}
+                  {renderComparisonIcon(item.id)}
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -414,8 +253,8 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
                     )}
                   </div>
 
-                  {item.status === 'ready' && item.durationMillis !== null && (
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                  {item.status === 'ready' && item.durationMillis !== null ? (
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                       <span>{formatDuration(item.durationMillis)}</span>
                       {item.distanceMeters !== null && (
                         <>
@@ -450,23 +289,13 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
                         </>
                       )}
                     </div>
-                  )}
-
-                  {item.status === 'loading' && (
+                  ) : (
                     <div className="mt-0.5 text-[11px] text-slate-400">
-                      Checking arrival hours...
-                    </div>
-                  )}
-
-                  {item.status === 'unavailable' && (
-                    <div className="mt-0.5 text-[11px] text-slate-400">
-                      No direct service for this trip
-                    </div>
-                  )}
-
-                  {item.status === 'error' && (
-                    <div className="mt-0.5 text-[11px] text-slate-400">
-                      Schedule unavailable
+                      {item.status === 'loading'
+                        ? 'Checking arrival hours...'
+                        : item.status === 'unavailable'
+                          ? 'No direct service for this trip'
+                          : 'Schedule unavailable'}
                     </div>
                   )}
                 </div>
@@ -475,15 +304,15 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
               <div className="shrink-0 text-right">
                 {item.status === 'ready' && item.durationMillis !== null ? (
                   <>
-                    <div className="font-mono text-sm font-bold text-slate-900 tabular-nums dark:text-slate-100">
+                    <div className="font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
                       {formatHoursDecimal(item.durationMillis)}
                     </div>
-                    <div className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                    <div className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                       Arr {formatArrivalClock(item.durationMillis)}
                     </div>
                   </>
                 ) : (
-                  <div className="font-mono text-xs text-slate-400 tabular-nums">
+                  <div className="font-mono text-xs tabular-nums text-slate-400">
                     -- hrs
                   </div>
                 )}
@@ -492,6 +321,6 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
           );
         })}
       </div>
-    </section>
+    </SectionCard>
   );
 };

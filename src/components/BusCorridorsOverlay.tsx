@@ -1,5 +1,6 @@
 import {useEffect, useRef} from 'react';
 import {useMap, useMapsLibrary} from '@vis.gl/react-google-maps';
+import {BUS_CORRIDOR_STATUS_META} from '../constants/mobility';
 import type {BusCorridor} from '../types/mobility';
 
 interface BusCorridorsOverlayProps {
@@ -34,12 +35,7 @@ export function BusCorridorsOverlay({
 
     corridors.forEach((corridor) => {
       const isSelected = corridor.id === selectedCorridorId;
-      const strokeColor =
-        corridor.status === 'blocked'
-          ? '#DC2626'
-          : corridor.status === 'moderate'
-            ? '#D97706'
-            : '#0EA5E9';
+      const strokeColor = BUS_CORRIDOR_STATUS_META[corridor.status].strokeColor;
 
       const line = new mapsLib.Polyline({
         path: corridor.path,

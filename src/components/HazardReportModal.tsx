@@ -12,13 +12,14 @@ import {
   TrafficCone,
   X,
 } from 'lucide-react';
+import {HAZARD_META} from '../constants/mobility';
+import type {CreateHazardInput} from '../hooks/useMobilityStream';
 import type {
   HazardSeverity,
   HazardType,
   LaneAffected,
 } from '../types/mobility';
-import type {CreateHazardInput} from '../hooks/useMobilityStream';
-import {HAZARD_META} from '../utils/geo';
+import {SegmentedControl} from './ui/SegmentedControl';
 
 interface HazardReportModalProps {
   isOpen: boolean;
@@ -175,7 +176,8 @@ export const HazardReportModal: React.FC<HazardReportModalProps> = ({
               Report Live Hazard
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Broadcasts immediately to nearby drivers, transit riders, and cyclists
+              Broadcasts immediately to nearby drivers, transit riders, and
+              cyclists
             </p>
           </div>
           <button
@@ -188,7 +190,10 @@ export const HazardReportModal: React.FC<HazardReportModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto p-5">
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 space-y-4 overflow-y-auto p-5"
+        >
           <div>
             <span className="mb-2 block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Incident Type
@@ -220,54 +225,42 @@ export const HazardReportModal: React.FC<HazardReportModalProps> = ({
               <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Lane Affected
               </span>
-              <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-                {(
-                  [
-                    {id: 'general', label: 'Traffic'},
-                    {id: 'bus_lane', label: 'Bus'},
-                    {id: 'bike_lane', label: 'Bike'},
-                  ] as const
-                ).map((lane) => (
-                  <button
-                    key={lane.id}
-                    type="button"
-                    onClick={() => setLaneAffected(lane.id)}
-                    className={`min-h-[36px] rounded-lg px-2 text-xs font-medium transition-colors ${
-                      laneAffected === lane.id
-                        ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
-                    }`}
-                  >
-                    {lane.label}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl<LaneAffected>
+                columns={3}
+                size="sm"
+                value={laneAffected}
+                onChange={setLaneAffected}
+                options={[
+                  {id: 'general', label: 'Traffic'},
+                  {id: 'bus_lane', label: 'Bus'},
+                  {id: 'bike_lane', label: 'Bike'},
+                ]}
+              />
             </div>
 
             <div>
               <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Severity
               </span>
-              <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-                {(['low', 'moderate', 'severe'] as const).map((sev) => (
-                  <button
-                    key={sev}
-                    type="button"
-                    onClick={() => setSeverity(sev)}
-                    className={`min-h-[36px] rounded-lg px-2 text-xs font-medium capitalize transition-colors ${
-                      severity === sev
-                        ? sev === 'severe'
-                          ? 'bg-red-600 text-white shadow-sm'
-                          : sev === 'moderate'
-                            ? 'bg-amber-600 text-white shadow-sm'
-                            : 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
-                    }`}
-                  >
-                    {sev}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl<HazardSeverity>
+                columns={3}
+                size="sm"
+                value={severity}
+                onChange={setSeverity}
+                options={[
+                  {id: 'low', label: 'Low'},
+                  {
+                    id: 'moderate',
+                    label: 'Moderate',
+                    activeClassName: 'bg-amber-600 text-white shadow-sm',
+                  },
+                  {
+                    id: 'severe',
+                    label: 'Severe',
+                    activeClassName: 'bg-red-600 text-white shadow-sm',
+                  },
+                ]}
+              />
             </div>
           </div>
 
@@ -332,7 +325,7 @@ export const HazardReportModal: React.FC<HazardReportModalProps> = ({
             </div>
           )}
 
-          <div className="flex items-center gap-3 pt-1 pb-safe">
+          <div className="pb-safe flex items-center gap-3 pt-1">
             <button
               type="button"
               onClick={onClose}

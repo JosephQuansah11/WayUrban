@@ -1,0 +1,168 @@
+import type {BusCorridor, HazardReport} from './types.ts';
+
+export function createInitialHazards(): HazardReport[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'hz-brussels-petite-ceinture',
+      type: 'jam',
+      severity: 'severe',
+      laneAffected: 'general',
+      title: 'Heavy congestion on Petite Ceinture / Kleine Ring',
+      description:
+        'Slow queue building near Porte de Namur tunnel exit; expect +10 min delay.',
+      address: 'Boulevard du Régent & Porte de Namur, 1000 Brussels',
+      lat: 50.8384,
+      lng: 4.3621,
+      reportedBy: 'Commuter #318',
+      createdAt: new Date(now - 5 * 60 * 1000).toISOString(),
+      confirmations: 16,
+      clearedVotes: 0,
+      status: 'active',
+    },
+    {
+      id: 'hz-brussels-rue-loi-bus',
+      type: 'bus_blockage',
+      severity: 'moderate',
+      laneAffected: 'bus_lane',
+      title: 'Delivery van blocking STIB-MIVB bus lane on Rue de la Loi',
+      description: 'Buses 12, 21, and 63 merging left approaching Arts-Loi.',
+      address: 'Rue de la Loi 62, 1040 Brussels',
+      lat: 50.8456,
+      lng: 4.3692,
+      reportedBy: 'STIB Rider #42',
+      createdAt: new Date(now - 9 * 60 * 1000).toISOString(),
+      confirmations: 11,
+      clearedVotes: 0,
+      status: 'active',
+    },
+    {
+      id: 'hz-antwerp-scheldt-bike',
+      type: 'bike_hazard',
+      severity: 'moderate',
+      laneAffected: 'bike_lane',
+      title: 'Quay construction narrowing Scheldt cycle path',
+      description:
+        'Velo Antwerpen and commuter cyclists diverted onto shared curb lane.',
+      address: 'Sint-Jansvliet & Scheldekaaien, 2000 Antwerpen',
+      lat: 51.2179,
+      lng: 4.3958,
+      reportedBy: 'Cyclist #74',
+      createdAt: new Date(now - 14 * 60 * 1000).toISOString(),
+      confirmations: 8,
+      clearedVotes: 0,
+      status: 'active',
+    },
+    {
+      id: 'hz-market-congestion',
+      type: 'jam',
+      severity: 'severe',
+      laneAffected: 'general',
+      title: 'Heavy gridlock near Market & 5th St',
+      description:
+        'Multi-lane queue backing up through Powell junction; signal timing delayed.',
+      address: 'Market St & 5th St, San Francisco, CA',
+      lat: 37.7845,
+      lng: -122.4079,
+      reportedBy: 'Commuter #412',
+      createdAt: new Date(now - 18 * 60 * 1000).toISOString(),
+      confirmations: 14,
+      clearedVotes: 0,
+      status: 'active',
+    },
+    {
+      id: 'hz-vanness-bus',
+      type: 'bus_blockage',
+      severity: 'moderate',
+      laneAffected: 'bus_lane',
+      title: 'Delivery van obstructing Van Ness BRT lane',
+      description:
+        'Northbound bus-only lane partially blocked just north of Grove St.',
+      address: 'Van Ness Ave & Grove St, San Francisco, CA',
+      lat: 37.7782,
+      lng: -122.4198,
+      reportedBy: 'Muni Rider',
+      createdAt: new Date(now - 22 * 60 * 1000).toISOString(),
+      confirmations: 7,
+      clearedVotes: 1,
+      status: 'active',
+    },
+  ];
+}
+
+export function createInitialBusCorridors(): BusCorridor[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'bus-brussels-stib-loi',
+      name: 'Brussels STIB-MIVB Rue de la Loi Priority Lane',
+      routeCodes: ['12', '21', '56', '63', '79'],
+      enforcementHours: '24/7 STIB Bus & Emergency Priority Corridor',
+      status: 'moderate',
+      avgSpeedKmh: 18,
+      delayMinutes: 5,
+      activeNote: 'Minor bus lane bottleneck near Arts-Loi junction.',
+      updatedAt: now,
+      path: [
+        {lat: 50.8468, lng: 4.3652},
+        {lat: 50.8456, lng: 4.3692},
+        {lat: 50.8442, lng: 4.3768},
+        {lat: 50.8429, lng: 4.3834},
+      ],
+    },
+    {
+      id: 'bus-antwerp-meir-tram',
+      name: 'Antwerp De Lijn Keyserlei – Opera Tram & Bus Axis',
+      routeCodes: ['T3', 'T5', 'T9', '17', '21'],
+      enforcementHours: '24/7 De Lijn Dedicated Tram & Bus Corridor',
+      status: 'clear',
+      avgSpeedKmh: 23,
+      delayMinutes: 1,
+      activeNote:
+        'De Lijn trams and city buses flowing smoothly past Centraal.',
+      updatedAt: now,
+      path: [
+        {lat: 51.2172, lng: 4.4209},
+        {lat: 51.218, lng: 4.4158},
+        {lat: 51.2186, lng: 4.4104},
+        {lat: 51.2184, lng: 4.4036},
+      ],
+    },
+    {
+      id: 'bus-ghent-korenmarkt',
+      name: 'Ghent Sint-Pieters – Korenmarkt Transit Spine',
+      routeCodes: ['T1', 'T3', '34', '55'],
+      enforcementHours: 'Daily 06:00 – 22:00 Low-Emission Transit Priority',
+      status: 'clear',
+      avgSpeedKmh: 21,
+      delayMinutes: 0,
+      activeNote:
+        'Tram and De Lijn bus corridor clear into historic center.',
+      updatedAt: now,
+      path: [
+        {lat: 51.0362, lng: 3.7112},
+        {lat: 51.0431, lng: 3.7165},
+        {lat: 51.0494, lng: 3.7192},
+        {lat: 51.0543, lng: 3.7218},
+      ],
+    },
+    {
+      id: 'bus-vanness-brt',
+      name: 'Van Ness BRT Red Carpet Lane',
+      routeCodes: ['49', '90'],
+      enforcementHours: '24/7 Automated Camera & Curb Enforcement',
+      status: 'moderate',
+      avgSpeedKmh: 19,
+      delayMinutes: 5,
+      activeNote: 'Minor delay near Grove St due to delivery obstruction.',
+      updatedAt: now,
+      path: [
+        {lat: 37.7726, lng: -122.4186},
+        {lat: 37.7782, lng: -122.4198},
+        {lat: 37.7848, lng: -122.4211},
+        {lat: 37.7924, lng: -122.4226},
+        {lat: 37.7998, lng: -122.4241},
+      ],
+    },
+  ];
+}

@@ -1,11 +1,8 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AdvancedMarker, InfoWindow, useMap} from '@vis.gl/react-google-maps';
 import type {ComputedRouteOption, TransitSegmentInfo} from '../types/mobility';
-import {
-  formatClockTime,
-  formatCountdown,
-  tracePathAtProgress,
-} from '../utils/geo';
+import {formatClockTime} from '../utils/formatters';
+import {computeLiveVehicleStates} from '../utils/transit';
 
 interface TransitStopsOverlayProps {
   selectedRoute: ComputedRouteOption | null;
@@ -19,84 +16,6 @@ interface StopMarkerItem {
   stopName: string;
   segment: TransitSegmentInfo;
   timeMs: number | null;
-}
-
-interface LiveVehicleState {
-  segment: TransitSegmentInfo;
-  status: 'approaching' | 'en_route' | 'arrived';
-  progress01: number;
-  position: {lat: number; lng: number};
-  tracedPath: Array<{lat: number; lng: number}>;
-  countdownText: string;
-  vehicleNumberLabel: string;
-}
-
-export function computeLiveVehicleStates(
-  segments: TransitSegmentInfo[],
-  liveTimeMs: number
-): LiveVehicleState[] {
-  return segments
-    .map((seg): LiveVehicleState | null => {
-      if (seg.path.length === 0) return null;
-      const depMs = seg.departureTimeMs;
-      const arrMs = seg.arrivalTimeMs;
-      const vehicleNumberLabel = seg.tripNumber
-        ? `${seg.vehicleLabel} ${seg.lineCode} (#${seg.tripNumber})`
-        : `${seg.vehicleLabel} ${seg.lineCode}`;
-
-      if (depMs === null || arrMs === null || arrMs <= depMs) {
-        const startPos = seg.departureStopLocation ?? seg.path[0];
-        return {
-          segment: seg,
-          status: 'approaching',
-          progress01: 0,
-          position: startPos,
-          tracedPath: [startPos],
-          countdownText: 'Scheduled',
-          vehicleNumberLabel,
-        };
-      }
-
-      if (liveTimeMs < depMs) {
-        const startPos = seg.departureStopLocation ?? seg.path[0];
-        return {
-          segment: seg,
-          status: 'approaching',
-          progress01: 0,
-          position: startPos,
-          tracedPath: [startPos],
-          countdownText: `In ${formatCountdown(depMs - liveTimeMs)}`,
-          vehicleNumberLabel,
-        };
-      }
-
-      if (liveTimeMs >= arrMs) {
-        const endPos =
-          seg.arrivalStopLocation ?? seg.path[seg.path.length - 1];
-        return {
-          segment: seg,
-          status: 'arrived',
-          progress01: 1,
-          position: endPos,
-          tracedPath: seg.path,
-          countdownText: seg.isLastTransitLeg ? 'At Last Stop' : 'Arrived',
-          vehicleNumberLabel,
-        };
-      }
-
-      const progress01 = (liveTimeMs - depMs) / (arrMs - depMs);
-      const {position, tracedPath} = tracePathAtProgress(seg.path, progress01);
-      return {
-        segment: seg,
-        status: 'en_route',
-        progress01,
-        position: position ?? seg.path[0],
-        tracedPath,
-        countdownText: `${formatCountdown(arrMs - liveTimeMs)} left`,
-        vehicleNumberLabel,
-      };
-    })
-    .filter((v): v is LiveVehicleState => v !== null);
 }
 
 export const TransitStopsOverlay: React.FC<TransitStopsOverlayProps> = ({
@@ -115,7 +34,6 @@ export const TransitStopsOverlay: React.FC<TransitStopsOverlayProps> = ({
     [segments, liveTimeMs]
   );
 
-  // Draw highlighted live trace polylines up to each active vehicle's live position
   useEffect(() => {
     tracedPolylinesRef.current.forEach((p) => p.setMap(null));
     tracedPolylinesRef.current = [];
@@ -204,7 +122,7 @@ export const TransitStopsOverlay: React.FC<TransitStopsOverlayProps> = ({
           >
             <div className="flex flex-col items-center">
               <div
-                className={`flex items-center gap-1 rounded-full border-2 px-2 py-0.5 text-[11px] font-bold shadow-md whitespace-nowrap ${
+                className={`flex items-center gap-1 whitespace-nowrap rounded-full border-2 px-2 py-0.5 text-[11px] font-bold shadow-md ${
                   isLast
                     ? 'border-white bg-slate-950 text-white'
                     : 'border-white text-white'
@@ -226,9 +144,7 @@ export const TransitStopsOverlay: React.FC<TransitStopsOverlayProps> = ({
                   </>
                 ) : isBoard ? (
                   <>
-                    <span>
-                      Board {marker.segment.lineCode}
-                    </span>
+                    <span>Board {marker.segment.lineCode}</span>
                     <span className="font-mono opacity-90">{timeLabel}</span>
                   </>
                 ) : (
@@ -239,7 +155,7 @@ export const TransitStopsOverlay: React.FC<TransitStopsOverlayProps> = ({
                 )}
               </div>
               <div
-                className="h-2 w-2 -mt-1 rotate-45 border-b border-r border-white"
+                className="-mt-1 h-2 w-2 rotate-45 border-b border-r border-white"
                 style={{
                   backgroundColor: isLast ? '#020617' : marker.segment.color,
                 }}
@@ -249,7 +165,6 @@ export const TransitStopsOverlay: React.FC<TransitStopsOverlayProps> = ({
         );
       })}
 
-      {/* Live Tracked & Traced Vehicle Number Markers */}
       {liveVehicles.map((veh) => {
         const pct = Math.round(veh.progress01 * 100);
         return (
@@ -265,7 +180,7 @@ export const TransitStopsOverlay: React.FC<TransitStopsOverlayProps> = ({
           >
             <div className="flex flex-col items-center">
               <div
-                className="flex items-center gap-1.5 rounded-lg border-2 border-white px-2 py-1 text-[11px] font-bold text-white shadow-lg whitespace-nowrap"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border-2 border-white px-2 py-1 text-[11px] font-bold text-white shadow-lg"
                 style={{backgroundColor: veh.segment.color}}
               >
                 <span>

@@ -1,3 +1,12 @@
+export type WorkspaceTab = 'navigate' | 'alerts' | 'bus' | 'bike360';
+
+export interface CameraFocusCommand {
+  lat: number;
+  lng: number;
+  zoom?: number;
+  nonce: number;
+}
+
 export type TravelModeKey = 'DRIVING' | 'BICYCLING' | 'TRANSIT' | 'WALKING';
 
 export type TransitSubMode = 'ALL' | 'BUS' | 'TRAM' | 'TRAIN';

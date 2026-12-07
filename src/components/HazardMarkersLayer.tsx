@@ -18,8 +18,9 @@ import {
   ThumbsUp,
   TrafficCone,
 } from 'lucide-react';
+import {HAZARD_META} from '../constants/mobility';
 import type {HazardReport, HazardType, StreetViewPoint} from '../types/mobility';
-import {formatRelativeTime, HAZARD_META} from '../utils/geo';
+import {formatRelativeTime} from '../utils/formatters';
 
 interface HazardMarkersLayerProps {
   hazards: HazardReport[];
@@ -87,7 +88,9 @@ const HazardMarkerItem: React.FC<HazardPinProps> = ({
         className={`flex items-center gap-1 rounded-full border-2 border-white px-2 py-1 text-xs font-semibold shadow-md transition-transform ${meta.bg} ${isSelected ? 'scale-110 ring-2 ring-slate-900/40' : 'hover:scale-105'}`}
       >
         {getHazardIcon(hazard.type)}
-        <span className="hidden sm:inline whitespace-nowrap">{meta.shortLabel}</span>
+        <span className="hidden whitespace-nowrap sm:inline">
+          {meta.shortLabel}
+        </span>
       </div>
     </AdvancedMarker>
   );
@@ -211,7 +214,7 @@ export const HazardMarkersLayer: React.FC<HazardMarkersLayerProps> = ({
               </p>
             )}
 
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 tabular-nums">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums text-slate-500">
               <span>{formatRelativeTime(displayedHazard.createdAt)}</span>
               <span aria-hidden="true">·</span>
               <span>{displayedHazard.confirmations} confirmed</span>
@@ -248,13 +251,13 @@ export const HazardMarkersLayer: React.FC<HazardMarkersLayerProps> = ({
 
             <button
               type="button"
-              onClick={() => {
+              onClick={() =>
                 onInspect360({
                   lat: displayedHazard.lat,
                   lng: displayedHazard.lng,
                   label: displayedHazard.title,
-                });
-              }}
+                })
+              }
               className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
             >
               <Eye className="h-3.5 w-3.5 text-emerald-600" />
