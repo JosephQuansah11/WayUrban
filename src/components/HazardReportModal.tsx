@@ -25,6 +25,7 @@ interface HazardReportModalProps {
   isOpen: boolean;
   initialCoords: {lat: number; lng: number};
   userCoords: {lat: number; lng: number} | null;
+  reporterName?: string;
   onClose: () => void;
   onSubmit: (input: CreateHazardInput) => Promise<unknown>;
 }
@@ -98,6 +99,7 @@ export const HazardReportModal: React.FC<HazardReportModalProps> = ({
   isOpen,
   initialCoords,
   userCoords,
+  reporterName,
   onClose,
   onSubmit,
 }) => {
@@ -144,7 +146,7 @@ export const HazardReportModal: React.FC<HazardReportModalProps> = ({
         address: `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`,
         lat: coords.lat,
         lng: coords.lng,
-        reportedBy: 'Live Reporter',
+        reportedBy: reporterName || 'Live Reporter',
       });
       setTitle('');
       setDescription('');

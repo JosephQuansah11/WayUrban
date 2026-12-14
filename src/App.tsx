@@ -6,6 +6,7 @@ import {
   type MapMouseEvent,
 } from '@vis.gl/react-google-maps';
 import {AlertTriangle, Bus, Compass, Navigation} from 'lucide-react';
+import {AuthModal} from './components/auth/AuthModal';
 import {BusCorridorsOverlay} from './components/BusCorridorsOverlay';
 import {HazardMarkersLayer} from './components/HazardMarkersLayer';
 import {HazardReportModal} from './components/HazardReportModal';
@@ -29,6 +30,7 @@ import {TransitStopsOverlay} from './components/TransitStopsOverlay';
 import {DEFAULT_CENTER} from './constants/mobility';
 import {useDarkTheme} from './hooks/useDarkTheme';
 import {useGeolocation} from './hooks/useGeolocation';
+import {useGoogleAuth} from './hooks/useGoogleAuth';
 import {useLiveVehicleClock} from './hooks/useLiveVehicleClock';
 import {useMobilityStream} from './hooks/useMobilityStream';
 import {useQuotaMonitor} from './hooks/useQuotaMonitor';
@@ -51,6 +53,9 @@ const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '';
 export default function App() {
   const quotaExceeded = useQuotaMonitor();
   const {isDark, toggleDark} = useDarkTheme(false);
+  const auth = useGoogleAuth();
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [mapsLoadError, setMapsLoadError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('navigate');
   const [mobileSheetState, setMobileSheetState] = useState<
@@ -390,17 +395,31 @@ export default function App() {
       libraries={['places', 'routes', 'marker', 'streetView']}
       language="en"
       region="BE"
+      onError={() =>
+        setMapsLoadError(
+          'Google Maps failed to load. Check VITE_GOOGLE_MAPS_API_KEY, enabled APIs (Maps JS, Places, Routes, Street View), and billing/referrer restrictions.'
+        )
+      }
     >
       <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
         <QuotaBanner visible={quotaExceeded} />
+
+        {(!GOOGLE_MAPS_API_KEY || mapsLoadError) && (
+          <div className="z-50 border-b border-red-200 bg-red-50 px-4 py-2 text-center text-xs text-red-900 dark:border-red-900 dark:bg-red-950/70 dark:text-red-200">
+            {mapsLoadError ||
+              'VITE_GOOGLE_MAPS_API_KEY is missing in .env — Google Maps cannot initialize without an API key.'}
+          </div>
+        )}
 
         <AppHeader
           layers={layers}
           hazardCount={hazards.length}
           isDark={isDark}
+          user={auth.user}
           onToggleLayer={handleToggleLayer}
           onToggleDark={toggleDark}
           onOpenReportModal={() => handleOpenReportModal()}
+          onOpenAuthModal={() => setAuthModalOpen(true)}
         />
 
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -538,8 +557,25 @@ export default function App() {
           isOpen={reportModalOpen}
           initialCoords={reportCoords}
           userCoords={userCoords}
+          reporterName={auth.user?.name}
           onClose={() => setReportModalOpen(false)}
           onSubmit={reportHazard}
+        />
+
+        <AuthModal
+          isOpen={authModalOpen}
+          user={auth.user}
+          isNewUser={auth.isNewUser}
+          isDark={isDark}
+          signingIn={auth.signingIn}
+          error={auth.error}
+          googleClientId={auth.googleClientId}
+          gisReady={auth.gisReady}
+          hasMapsApiKey={Boolean(GOOGLE_MAPS_API_KEY)}
+          onClose={() => setAuthModalOpen(false)}
+          onRenderGoogleButton={auth.renderGoogleButton}
+          onSignOut={auth.signOut}
+          onClearError={auth.clearError}
         />
       </div>
     </APIProvider>

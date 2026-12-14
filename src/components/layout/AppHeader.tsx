@@ -1,5 +1,6 @@
 import React from 'react';
-import {Moon, Plus, Sun} from 'lucide-react';
+import {LogIn, Moon, Plus, Sun} from 'lucide-react';
+import type {AuthUser} from '../../hooks/useGoogleAuth';
 import type {LayerVisibility} from '../../types/mobility';
 import {PWAInstallButton} from '../pwa/PWAInstallButton';
 
@@ -7,18 +8,22 @@ interface AppHeaderProps {
   layers: LayerVisibility;
   hazardCount: number;
   isDark: boolean;
+  user: AuthUser | null;
   onToggleLayer: (key: keyof LayerVisibility) => void;
   onToggleDark: () => void;
   onOpenReportModal: () => void;
+  onOpenAuthModal: () => void;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
   layers,
   hazardCount,
   isDark,
+  user,
   onToggleLayer,
   onToggleDark,
   onOpenReportModal,
+  onOpenAuthModal,
 }) => {
   const navItems: Array<{
     key: keyof LayerVisibility;
@@ -101,6 +106,37 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
       <div className="flex shrink-0 items-center gap-2">
         <PWAInstallButton />
+        <button
+          type="button"
+          onClick={onOpenAuthModal}
+          className="flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 lg:min-h-[40px] lg:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          aria-label={user ? `Account: ${user.name}` : 'Sign in with Google'}
+        >
+          {user ? (
+            <>
+              {user.picture ? (
+                <img
+                  src={user.picture}
+                  alt={user.name}
+                  referrerPolicy="no-referrer"
+                  className="h-5 w-5 rounded-full object-cover"
+                />
+              ) : (
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-[10px] font-bold text-white">
+                  {user.name.slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <span className="hidden max-w-[100px] truncate sm:inline">
+                {user.name.split(' ')[0]}
+              </span>
+            </>
+          ) : (
+            <>
+              <LogIn className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <span>Sign in</span>
+            </>
+          )}
+        </button>
         <button
           type="button"
           onClick={onOpenReportModal}

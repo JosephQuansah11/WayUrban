@@ -1,4 +1,5 @@
 import type {Express, Response} from 'express';
+import {getAuthenticatedUser, registerAuthRoutes} from './auth.ts';
 import {
   applyCorridorStatus,
   createHazardRecord,
@@ -18,6 +19,7 @@ import {
 } from './tts.ts';
 
 export function registerMobilityRoutes(app: Express): void {
+  registerAuthRoutes(app);
   const state = loadMobilityState();
   const sseClients = new Set<Response>();
 
@@ -115,6 +117,9 @@ export function registerMobilityRoutes(app: Express): void {
       return;
     }
 
+    const authUser = getAuthenticatedUser(req);
+    const defaultReporter = authUser?.name || 'Live Driver';
+
     const hazard = createHazardRecord({
       type,
       severity,
@@ -129,8 +134,7 @@ export function registerMobilityRoutes(app: Express): void {
       lat,
       lng,
       reportedBy:
-        String(body.reportedBy ?? 'Live Driver').trim().slice(0, 48) ||
-        'Live Driver',
+        String(body.reportedBy ?? '').trim().slice(0, 48) || defaultReporter,
     });
 
     state.hazards.unshift(hazard);
