@@ -14,6 +14,7 @@ import type {
   StreetViewPoint,
   TransitSubMode,
   TravelModeKey,
+  VoiceLanguage,
 } from '../../types/mobility';
 import {findBestRerouteAlternative} from '../../utils/transit';
 import {
@@ -47,9 +48,11 @@ interface NavigateTabProps {
   liveTimeMs: number;
   tracePreviewActive: boolean;
   voiceAnnounceEnabled: boolean;
+  voiceLanguage: VoiceLanguage;
   onToggleTracePreview: () => void;
   onResetTracePreview: () => void;
   onToggleVoiceAnnounce: () => void;
+  onVoiceLanguageChange: (lang: VoiceLanguage) => void;
   onOriginTextChange: (val: string) => void;
   onDestinationTextChange: (val: string) => void;
   onOriginSelect: (place: SelectedPlaceValue) => void;
@@ -88,9 +91,11 @@ export const NavigateTab: React.FC<NavigateTabProps> = ({
   liveTimeMs,
   tracePreviewActive,
   voiceAnnounceEnabled,
+  voiceLanguage,
   onToggleTracePreview,
   onResetTracePreview,
   onToggleVoiceAnnounce,
+  onVoiceLanguageChange,
   onOriginTextChange,
   onDestinationTextChange,
   onOriginSelect,
@@ -289,7 +294,9 @@ export const NavigateTab: React.FC<NavigateTabProps> = ({
           onToggleTracePreview={onToggleTracePreview}
           onResetTracePreview={onResetTracePreview}
           voiceAnnounceEnabled={voiceAnnounceEnabled}
+          voiceLanguage={voiceLanguage}
           onToggleVoiceAnnounce={onToggleVoiceAnnounce}
+          onVoiceLanguageChange={onVoiceLanguageChange}
           onFocusLocation={onFocusLocation}
           onInspect360={onInspect360}
         />

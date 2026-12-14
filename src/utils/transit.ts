@@ -5,6 +5,7 @@ import type {
   TransitSegmentInfo,
   TransitVehicleKind,
   Trip360Keyframe,
+  VoiceLanguage,
 } from '../types/mobility';
 import {formatClockTime, formatCountdown} from './formatters';
 import {computeBearingDegrees, tracePathAtProgress} from './geo';
@@ -208,7 +209,42 @@ export function computeLiveVehicleStates(
     .filter((v): v is LiveVehicleState => v !== null);
 }
 
-export function buildRouteAnnouncementText(route: ComputedRouteOption): string {
+const TWI_VEHICLE_LABELS: Record<TransitVehicleKind, string> = {
+  bus: 'bɔs',
+  tram: 'tram',
+  train: 'keteke',
+  metro: 'mɛtro',
+  other: 'kaa',
+};
+
+export function buildRouteAnnouncementText(
+  route: ComputedRouteOption,
+  language: VoiceLanguage = 'en'
+): string {
+  if (language === 'tw') {
+    const legPhrases = route.transitSegments.map((seg) => {
+      const boardTime = formatClockTime(seg.departureTimeMs);
+      const alightTime = formatClockTime(seg.arrivalTimeMs);
+      const vehicleTw = TWI_VEHICLE_LABELS[seg.vehicleKind] ?? 'kaa';
+      const dir = seg.headsign ? ` a ɛrekɔ ${seg.headsign}` : '';
+      const boardAt = seg.departureStopName
+        ? ` firi ${seg.departureStopName}`
+        : '';
+      const timePart = boardTime !== '--:--' ? `, ɛbɛba ${boardTime}` : '';
+      const endStop = seg.isLastTransitLeg
+        ? `Wo gyinabea a ɛtwa toɔ ne ${seg.arrivalStopName || 'gyinabea a ɛtwa toɔ'}${alightTime !== '--:--' ? ` wɔ ${alightTime}` : ''}.`
+        : `Sesa kɔ foforɔ wɔ ${seg.arrivalStopName || 'gyinabea a ɛdi hɔ'}${alightTime !== '--:--' ? ` wɔ ${alightTime}` : ''}.`;
+      return `Fa ${vehicleTw} ${seg.lineCode}${dir}${boardAt}${timePart}. ${endStop}`;
+    });
+
+    const walkNote =
+      route.finalTransitStop && route.finalTransitStop.walkingMinutesAfter > 0
+        ? ` Afei nante simma ${route.finalTransitStop.walkingMinutesAfter} kɔ faako a worekɔ.`
+        : '';
+
+    return `${legPhrases.join(' ')}${walkNote}`;
+  }
+
   const legPhrases = route.transitSegments.map((seg) => {
     const boardTime = formatClockTime(seg.departureTimeMs);
     const alightTime = formatClockTime(seg.arrivalTimeMs);

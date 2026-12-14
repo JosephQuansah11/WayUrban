@@ -9,6 +9,7 @@ import type {
   StreetViewPoint,
   TransitSubMode,
   TravelModeKey,
+  VoiceLanguage,
   WorkspaceTab,
 } from '../types/mobility';
 import {AlertsTab} from './alerts/AlertsTab';
@@ -42,9 +43,11 @@ interface MobilitySidebarContentProps {
   liveTimeMs: number;
   tracePreviewActive: boolean;
   voiceAnnounceEnabled: boolean;
+  voiceLanguage: VoiceLanguage;
   onToggleTracePreview: () => void;
   onResetTracePreview: () => void;
   onToggleVoiceAnnounce: () => void;
+  onVoiceLanguageChange: (lang: VoiceLanguage) => void;
   onOriginTextChange: (val: string) => void;
   onDestinationTextChange: (val: string) => void;
   onOriginSelect: (place: SelectedPlaceValue) => void;
@@ -118,9 +121,11 @@ export const MobilitySidebarContent: React.FC<MobilitySidebarContentProps> = (
         liveTimeMs={props.liveTimeMs}
         tracePreviewActive={props.tracePreviewActive}
         voiceAnnounceEnabled={props.voiceAnnounceEnabled}
+        voiceLanguage={props.voiceLanguage}
         onToggleTracePreview={props.onToggleTracePreview}
         onResetTracePreview={props.onResetTracePreview}
         onToggleVoiceAnnounce={props.onToggleVoiceAnnounce}
+        onVoiceLanguageChange={props.onVoiceLanguageChange}
         onOriginTextChange={props.onOriginTextChange}
         onDestinationTextChange={props.onDestinationTextChange}
         onOriginSelect={props.onOriginSelect}

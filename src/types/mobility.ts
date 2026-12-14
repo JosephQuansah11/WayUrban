@@ -1,5 +1,7 @@
 export type WorkspaceTab = 'navigate' | 'alerts' | 'bus' | 'bike360';
 
+export type VoiceLanguage = 'en' | 'tw';
+
 export interface CameraFocusCommand {
   lat: number;
   lng: number;

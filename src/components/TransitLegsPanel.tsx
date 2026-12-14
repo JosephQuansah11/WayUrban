@@ -1,8 +1,15 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Play, RotateCcw} from 'lucide-react';
 import {TRANSIT_LEGEND_ITEMS} from '../constants/mobility';
-import {speakAnnouncementText} from '../services/routesService';
-import type {ComputedRouteOption, StreetViewPoint} from '../types/mobility';
+import {
+  speakAnnouncementText,
+  stopAnnouncementPlayback,
+} from '../services/routesService';
+import type {
+  ComputedRouteOption,
+  StreetViewPoint,
+  VoiceLanguage,
+} from '../types/mobility';
 import {
   buildRouteAnnouncementText,
   computeLiveVehicleStates,
@@ -17,7 +24,9 @@ interface TransitLegsPanelProps {
   onToggleTracePreview: () => void;
   onResetTracePreview: () => void;
   voiceAnnounceEnabled: boolean;
+  voiceLanguage: VoiceLanguage;
   onToggleVoiceAnnounce: () => void;
+  onVoiceLanguageChange: (lang: VoiceLanguage) => void;
   onFocusLocation: (coords: {lat: number; lng: number; zoom?: number}) => void;
   onInspect360: (pt: StreetViewPoint) => void;
 }
@@ -29,11 +38,15 @@ export const TransitLegsPanel: React.FC<TransitLegsPanelProps> = ({
   onToggleTracePreview,
   onResetTracePreview,
   voiceAnnounceEnabled,
+  voiceLanguage,
   onToggleVoiceAnnounce,
+  onVoiceLanguageChange,
   onFocusLocation,
   onInspect360,
 }) => {
   const [spokenNotice, setSpokenNotice] = useState<string | null>(null);
+  const [voiceLoading, setVoiceLoading] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const lastAutoAnnouncedRouteRef = useRef<string | null>(null);
 
   const liveVehicles = useMemo(
@@ -41,35 +54,60 @@ export const TransitLegsPanel: React.FC<TransitLegsPanelProps> = ({
     [route.transitSegments, liveTimeMs]
   );
 
-  const announceRoute = useCallback(
-    (targetRoute: ComputedRouteOption, forceVoice: boolean) => {
-      const text = buildRouteAnnouncementText(targetRoute);
-      setSpokenNotice(text);
-      if (forceVoice || voiceAnnounceEnabled) {
-        speakAnnouncementText(text);
+  const runVoiceSynthesis = useCallback(
+    async (text: string, lang: VoiceLanguage) => {
+      setVoiceError(null);
+      setVoiceLoading(lang === 'tw');
+      try {
+        await speakAnnouncementText(text, lang);
+      } catch (err) {
+        setVoiceError(
+          err instanceof Error
+            ? err.message
+            : 'Voice playback unavailable right now.'
+        );
+      } finally {
+        setVoiceLoading(false);
       }
     },
-    [voiceAnnounceEnabled]
+    []
+  );
+
+  const announceRoute = useCallback(
+    (targetRoute: ComputedRouteOption, forceVoice: boolean) => {
+      const text = buildRouteAnnouncementText(targetRoute, voiceLanguage);
+      setSpokenNotice(text);
+      if (forceVoice || voiceAnnounceEnabled) {
+        void runVoiceSynthesis(text, voiceLanguage);
+      }
+    },
+    [voiceAnnounceEnabled, voiceLanguage, runVoiceSynthesis]
   );
 
   useEffect(() => {
     if (route.transitSegments.length === 0) return;
-    const signature = route.transitSegments
+    const signature = `${voiceLanguage}|${route.transitSegments
       .map(
         (s) =>
           `${s.lineCode}:${s.departureStopName ?? ''}:${s.arrivalStopName ?? ''}:${s.arrivalTimeMs ?? ''}`
       )
-      .join('|');
+      .join('|')}`;
 
     if (lastAutoAnnouncedRouteRef.current !== signature) {
       lastAutoAnnouncedRouteRef.current = signature;
-      const text = buildRouteAnnouncementText(route);
+      const text = buildRouteAnnouncementText(route, voiceLanguage);
       setSpokenNotice(text);
       if (voiceAnnounceEnabled) {
-        speakAnnouncementText(text);
+        void runVoiceSynthesis(text, voiceLanguage);
       }
     }
-  }, [route, voiceAnnounceEnabled]);
+  }, [route, voiceAnnounceEnabled, voiceLanguage, runVoiceSynthesis]);
+
+  useEffect(() => {
+    return () => {
+      stopAnnouncementPlayback();
+    };
+  }, []);
 
   if (route.transitSegments.length === 0) {
     return null;
@@ -84,8 +122,12 @@ export const TransitLegsPanel: React.FC<TransitLegsPanelProps> = ({
         route={route}
         spokenNotice={spokenNotice}
         voiceAnnounceEnabled={voiceAnnounceEnabled}
+        voiceLanguage={voiceLanguage}
+        voiceLoading={voiceLoading}
+        voiceError={voiceError}
         onAnnounceNow={() => announceRoute(route, true)}
         onToggleVoiceAnnounce={onToggleVoiceAnnounce}
+        onVoiceLanguageChange={onVoiceLanguageChange}
         onFocusLocation={onFocusLocation}
         onInspect360={onInspect360}
       />

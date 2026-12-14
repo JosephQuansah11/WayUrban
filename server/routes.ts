@@ -11,6 +11,11 @@ import {
   VALID_SEVERITIES,
 } from './store.ts';
 import type {BusLaneStatus, HazardReport} from './types.ts';
+import {
+  isMmsTwiModelLoaded,
+  MMS_TWI_MODEL_ID,
+  synthesizeAsanteTwiWav,
+} from './tts.ts';
 
 export function registerMobilityRoutes(app: Express): void {
   const state = loadMobilityState();
@@ -186,5 +191,46 @@ export function registerMobilityRoutes(app: Express): void {
     broadcastState('bus_lane_updated', {corridor});
 
     res.json({corridor});
+  });
+
+  app.get('/api/tts/status', (_req, res) => {
+    res.json({
+      model: MMS_TWI_MODEL_ID,
+      language: 'tw',
+      loaded: isMmsTwiModelLoaded(),
+    });
+  });
+
+  app.post('/api/tts', async (req, res) => {
+    const body = req.body as {text?: unknown; language?: unknown};
+    const text = typeof body?.text === 'string' ? body.text.trim() : '';
+    const language = typeof body?.language === 'string' ? body.language : 'tw';
+
+    if (language !== 'tw') {
+      res
+        .status(400)
+        .json({error: 'Only Ghanaian Asante Twi ("tw") MMS-TTS is hosted here.'});
+      return;
+    }
+
+    if (!text) {
+      res.status(400).json({error: 'Text is required for speech synthesis.'});
+      return;
+    }
+
+    try {
+      const wavBuffer = await synthesizeAsanteTwiWav(text);
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(wavBuffer);
+    } catch (err) {
+      console.error('MMS-TTS synthesis failed:', err);
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Failed to synthesize Asante Twi speech.',
+      });
+    }
   });
 }

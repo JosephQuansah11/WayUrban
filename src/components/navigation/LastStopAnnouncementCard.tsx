@@ -1,14 +1,30 @@
 import React from 'react';
-import {Film, Flag, MapPin, Volume2, VolumeX} from 'lucide-react';
-import type {ComputedRouteOption, StreetViewPoint} from '../../types/mobility';
+import {
+  Film,
+  Flag,
+  Globe,
+  Loader2,
+  MapPin,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import type {
+  ComputedRouteOption,
+  StreetViewPoint,
+  VoiceLanguage,
+} from '../../types/mobility';
 import {formatClockTime} from '../../utils/formatters';
 
 interface LastStopAnnouncementCardProps {
   route: ComputedRouteOption;
   spokenNotice: string | null;
   voiceAnnounceEnabled: boolean;
+  voiceLanguage: VoiceLanguage;
+  voiceLoading: boolean;
+  voiceError: string | null;
   onAnnounceNow: () => void;
   onToggleVoiceAnnounce: () => void;
+  onVoiceLanguageChange: (lang: VoiceLanguage) => void;
   onFocusLocation: (coords: {lat: number; lng: number; zoom?: number}) => void;
   onInspect360: (pt: StreetViewPoint) => void;
 }
@@ -19,8 +35,12 @@ export const LastStopAnnouncementCard: React.FC<
   route,
   spokenNotice,
   voiceAnnounceEnabled,
+  voiceLanguage,
+  voiceLoading,
+  voiceError,
   onAnnounceNow,
   onToggleVoiceAnnounce,
+  onVoiceLanguageChange,
   onFocusLocation,
   onInspect360,
 }) => {
@@ -37,8 +57,40 @@ export const LastStopAnnouncementCard: React.FC<
           <Flag className="h-4 w-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-300">
-            Last Stop Announcement · Get Off At
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-300">
+              Last Stop Announcement · Get Off At
+            </div>
+            <div
+              className="inline-flex items-center rounded-lg border border-white/15 bg-white/5 p-0.5 text-[11px]"
+              role="group"
+              aria-label="Voice announcement language"
+            >
+              <Globe className="mx-1 h-3 w-3 text-slate-300" />
+              <button
+                type="button"
+                onClick={() => onVoiceLanguageChange('en')}
+                className={`rounded-md px-2 py-0.5 font-semibold transition-colors ${
+                  voiceLanguage === 'en'
+                    ? 'bg-white text-slate-900'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                English
+              </button>
+              <button
+                type="button"
+                onClick={() => onVoiceLanguageChange('tw')}
+                title="Ghanaian Asante Twi via Meta MMS-TTS"
+                className={`rounded-md px-2 py-0.5 font-semibold transition-colors ${
+                  voiceLanguage === 'tw'
+                    ? 'bg-emerald-500 text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Asante Twi
+              </button>
+            </div>
           </div>
           <div className="mt-0.5 text-sm font-bold leading-snug text-white">
             {finalStop.stopName}
@@ -89,10 +141,21 @@ export const LastStopAnnouncementCard: React.FC<
         <button
           type="button"
           onClick={onAnnounceNow}
-          className="flex min-h-[34px] items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-900 hover:bg-slate-100"
+          disabled={voiceLoading}
+          className="flex min-h-[34px] items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-900 hover:bg-slate-100 disabled:opacity-70"
         >
-          <Volume2 className="h-3.5 w-3.5" />
-          <span>Announce</span>
+          {voiceLoading ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Volume2 className="h-3.5 w-3.5" />
+          )}
+          <span>
+            {voiceLoading
+              ? 'Generating Twi...'
+              : voiceLanguage === 'tw'
+                ? 'Announce (Twi)'
+                : 'Announce'}
+          </span>
         </button>
         <button
           type="button"
@@ -133,6 +196,12 @@ export const LastStopAnnouncementCard: React.FC<
           )}
         </button>
       </div>
+
+      {voiceError && (
+        <p className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+          {voiceError}
+        </p>
+      )}
 
       {spokenNotice && (
         <p className="border-t border-white/10 pt-2 text-[11px] leading-relaxed text-slate-300">

@@ -41,7 +41,9 @@ import type {
   StreetViewPoint,
   TransitSubMode,
   TravelModeKey,
+  VoiceLanguage,
 } from './types/mobility';
+import {stopAnnouncementPlayback} from './services/routesService';
 import {findBestRerouteAlternative} from './utils/transit';
 
 const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '';
@@ -100,6 +102,19 @@ export default function App() {
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [reportCoords, setReportCoords] = useState(DEFAULT_CENTER);
   const [voiceAnnounceEnabled, setVoiceAnnounceEnabled] = useState(true);
+  const [voiceLanguage, setVoiceLanguage] = useState<VoiceLanguage>(() => {
+    if (typeof window === 'undefined') return 'en';
+    return window.localStorage.getItem('wayflow-voice-language') === 'tw'
+      ? 'tw'
+      : 'en';
+  });
+
+  const handleVoiceLanguageChange = useCallback((lang: VoiceLanguage) => {
+    setVoiceLanguage(lang);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('wayflow-voice-language', lang);
+    }
+  }, []);
 
   const autoReroutedKeyRef = useRef<string | null>(null);
 
@@ -314,9 +329,16 @@ export default function App() {
       liveTimeMs={effectiveLiveTimeMs}
       tracePreviewActive={tracePreviewActive}
       voiceAnnounceEnabled={voiceAnnounceEnabled}
+      voiceLanguage={voiceLanguage}
       onToggleTracePreview={toggleTracePreview}
       onResetTracePreview={resetTracePreview}
-      onToggleVoiceAnnounce={() => setVoiceAnnounceEnabled((v) => !v)}
+      onToggleVoiceAnnounce={() =>
+        setVoiceAnnounceEnabled((prev) => {
+          if (prev) stopAnnouncementPlayback();
+          return !prev;
+        })
+      }
+      onVoiceLanguageChange={handleVoiceLanguageChange}
       onOriginTextChange={setOriginText}
       onDestinationTextChange={setDestinationText}
       onOriginSelect={(place) => {

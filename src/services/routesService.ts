@@ -10,6 +10,7 @@ import type {
   TransitSubMode,
   TransitVehicleKind,
   TravelModeKey,
+  VoiceLanguage,
 } from '../types/mobility';
 import {
   checkAndDispatchQuotaError,
@@ -293,10 +294,96 @@ export async function fetchTransitModeComparisons(
   });
 }
 
-export function speakAnnouncementText(text: string): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+let activeTtsAudio: HTMLAudioElement | null = null;
+let activeTtsObjectUrl: string | null = null;
+let activeTtsAbortController: AbortController | null = null;
+
+export function stopAnnouncementPlayback(): void {
+  if (activeTtsAbortController) {
+    activeTtsAbortController.abort();
+    activeTtsAbortController = null;
+  }
+  if (activeTtsAudio) {
+    activeTtsAudio.pause();
+    activeTtsAudio.src = '';
+    activeTtsAudio = null;
+  }
+  if (activeTtsObjectUrl) {
+    URL.revokeObjectURL(activeTtsObjectUrl);
+    activeTtsObjectUrl = null;
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Ignore restricted speech synthesis environments
+    }
+  }
+}
+
+export async function speakAnnouncementText(
+  text: string,
+  language: VoiceLanguage = 'en'
+): Promise<void> {
+  if (typeof window === 'undefined' || !text.trim()) return;
+
+  stopAnnouncementPlayback();
+
+  if (language === 'tw') {
+    const controller = new AbortController();
+    activeTtsAbortController = controller;
+    try {
+      const response = await fetch('/api/tts', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({text, language: 'tw'}),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const errPayload = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(
+          errPayload?.error || 'Asante Twi voice synthesis failed.'
+        );
+      }
+
+      const blob = await response.blob();
+      if (controller.signal.aborted) return;
+
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      activeTtsObjectUrl = url;
+      activeTtsAudio = audio;
+
+      const cleanup = () => {
+        if (activeTtsAudio === audio) {
+          activeTtsAudio = null;
+        }
+        if (activeTtsObjectUrl === url) {
+          URL.revokeObjectURL(url);
+          activeTtsObjectUrl = null;
+        }
+      };
+
+      audio.addEventListener('ended', cleanup, {once: true});
+      audio.addEventListener('error', cleanup, {once: true});
+      await audio.play();
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
+      throw err;
+    } finally {
+      if (activeTtsAbortController === controller) {
+        activeTtsAbortController = null;
+      }
+    }
+    return;
+  }
+
+  if (!('speechSynthesis' in window)) return;
   try {
-    window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'en-GB';
     utterance.rate = 1.0;
