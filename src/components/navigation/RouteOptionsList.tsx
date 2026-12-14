@@ -1,5 +1,5 @@
 import React from 'react';
-import {Film} from 'lucide-react';
+import {Film, Navigation, Play} from 'lucide-react';
 import type {
   ComputedRouteOption,
   StreetViewPoint,
@@ -17,16 +17,24 @@ interface RouteOptionsListProps {
   routes: ComputedRouteOption[];
   selectedRouteIndex: number;
   travelMode: TravelModeKey;
+  liveTimeMs?: number;
+  isDriving: boolean;
   onSelectRouteIndex: (index: number) => void;
   onInspect360: (pt: StreetViewPoint) => void;
+  onStartDrive: (simulate?: boolean) => void;
+  onStopDrive: () => void;
 }
 
 export const RouteOptionsList: React.FC<RouteOptionsListProps> = ({
   routes,
   selectedRouteIndex,
   travelMode,
+  liveTimeMs,
+  isDriving,
   onSelectRouteIndex,
   onInspect360,
+  onStartDrive,
+  onStopDrive,
 }) => {
   if (routes.length === 0) return null;
 
@@ -123,10 +131,49 @@ export const RouteOptionsList: React.FC<RouteOptionsListProps> = ({
                   </div>
                   <div className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                     {formatDuration(route.durationMillis)} · Arr{' '}
-                    {formatArrivalClock(route.durationMillis)}
+                    {formatArrivalClock(route.durationMillis, liveTimeMs)}
                   </div>
                 </div>
               </button>
+
+              {isSelected && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/80 px-3 py-2 dark:border-slate-800">
+                  {isDriving ? (
+                    <button
+                      type="button"
+                      onClick={onStopDrive}
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-700"
+                    >
+                      <Navigation className="h-3.5 w-3.5" />
+                      <span>End Live Drive</span>
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onStartDrive(false)}
+                        className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
+                      >
+                        <Navigation className="h-3.5 w-3.5" />
+                        <span>
+                          {travelMode === 'DRIVING'
+                            ? 'Start Drive'
+                            : 'Start Live Nav'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onStartDrive(true)}
+                        className="flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                        title="Preview turn-by-turn drive, speed signs, and traffic ahead"
+                      >
+                        <Play className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                        <span>Simulate</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
 
               {isSelected && route.busCorridorAlerts.length > 0 && (
                 <div className="border-t border-slate-200/80 px-3 py-2 text-xs text-amber-800 dark:border-slate-800 dark:text-amber-300">

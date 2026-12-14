@@ -1,5 +1,5 @@
-import React from 'react';
-import {Film, LocateFixed} from 'lucide-react';
+import React, {useState} from 'react';
+import {ChevronDown, ChevronUp, Film, LocateFixed} from 'lucide-react';
 import type {StreetViewPoint, TransitSegmentInfo} from '../../types/mobility';
 import {formatClockTime} from '../../utils/formatters';
 import type {LiveVehicleState} from '../../utils/transit';
@@ -20,6 +20,7 @@ export const TransitLegCard: React.FC<TransitLegCardProps> = ({
   onFocusLocation,
   onInspect360,
 }) => {
+  const [stopsExpanded, setStopsExpanded] = useState(false);
   const pct = live ? Math.round(live.progress01 * 100) : 0;
 
   return (
@@ -88,6 +89,9 @@ export const TransitLegCard: React.FC<TransitLegCardProps> = ({
                   backgroundColor: seg.color,
                 }}
               />
+            </div>
+            <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+              {live.currentStopLabel}
             </div>
           </div>
         )}
@@ -203,6 +207,77 @@ export const TransitLegCard: React.FC<TransitLegCardProps> = ({
             </div>
           </div>
         </div>
+
+        {seg.stops.length > 0 && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setStopsExpanded((v) => !v)}
+              className="flex w-full items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <span>
+                Stop points &amp; arrival times ({seg.stops.length} stops incl.
+                upstream)
+              </span>
+              {stopsExpanded ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            {stopsExpanded && (
+              <div className="mt-1.5 max-h-56 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-800 dark:bg-slate-950/60">
+                {seg.stops.map((st) => {
+                  const isUpstream = st.kind === 'upstream';
+                  const isBoard = st.kind === 'board';
+                  const isEnd =
+                    st.kind === 'alight' || st.kind === 'last_stop';
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() =>
+                        onFocusLocation({
+                          lat: st.location.lat,
+                          lng: st.location.lng,
+                          zoom: 16,
+                        })
+                      }
+                      className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11px] transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 ${
+                        isUpstream ? 'opacity-75' : ''
+                      } ${
+                        isBoard || isEnd
+                          ? 'bg-slate-50 font-semibold dark:bg-slate-900'
+                          : ''
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className="inline-block h-2 w-2 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor: isUpstream
+                              ? '#64748B'
+                              : seg.color,
+                          }}
+                        />
+                        <span className="truncate text-slate-800 dark:text-slate-200">
+                          {isUpstream ? 'Upstream · ' : ''}
+                          {isBoard ? 'Board · ' : ''}
+                          {st.kind === 'last_stop' ? 'Last Stop · ' : ''}
+                          {st.name}
+                        </span>
+                      </div>
+                      <span className="shrink-0 font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-300">
+                        {formatClockTime(st.scheduledTimeMs)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

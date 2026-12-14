@@ -12,6 +12,7 @@ import type {RoutePreset} from '../../constants/mobility';
 import type {
   ComputedRouteOption,
   StreetViewPoint,
+  TimeMode,
   TransitSubMode,
   TravelModeKey,
   VoiceLanguage,
@@ -27,6 +28,7 @@ import {SegmentedControl} from '../ui/SegmentedControl';
 import {RerouteBanner} from './RerouteBanner';
 import {RouteOptionsList} from './RouteOptionsList';
 import {RoutePresetList} from './RoutePresetList';
+import {TimeAdjustControl} from './TimeAdjustControl';
 import {TurnByTurnSteps} from './TurnByTurnSteps';
 
 interface NavigateTabProps {
@@ -46,11 +48,20 @@ interface NavigateTabProps {
   isLocating: boolean;
   mapCenter: {lat: number; lng: number};
   liveTimeMs: number;
+  timeOffsetMs: number;
+  timeMode: TimeMode;
+  routeDepartureTimeMs: number | null;
   tracePreviewActive: boolean;
+  isDriving: boolean;
   voiceAnnounceEnabled: boolean;
   voiceLanguage: VoiceLanguage;
+  onSetTimeToNow: () => void;
+  onAdjustTimeMinutes: (deltaMinutes: number) => void;
+  onSetCustomDateTimeMs: (targetMs: number) => void;
   onToggleTracePreview: () => void;
   onResetTracePreview: () => void;
+  onStartDrive: (simulate?: boolean) => void;
+  onStopDrive: () => void;
   onToggleVoiceAnnounce: () => void;
   onVoiceLanguageChange: (lang: VoiceLanguage) => void;
   onOriginTextChange: (val: string) => void;
@@ -89,11 +100,20 @@ export const NavigateTab: React.FC<NavigateTabProps> = ({
   isLocating,
   mapCenter,
   liveTimeMs,
+  timeOffsetMs,
+  timeMode,
+  routeDepartureTimeMs,
   tracePreviewActive,
+  isDriving,
   voiceAnnounceEnabled,
   voiceLanguage,
+  onSetTimeToNow,
+  onAdjustTimeMinutes,
+  onSetCustomDateTimeMs,
   onToggleTracePreview,
   onResetTracePreview,
+  onStartDrive,
+  onStopDrive,
   onToggleVoiceAnnounce,
   onVoiceLanguageChange,
   onOriginTextChange,
@@ -192,6 +212,15 @@ export const NavigateTab: React.FC<NavigateTabProps> = ({
         </div>
       </div>
 
+      <TimeAdjustControl
+        effectiveLiveTimeMs={liveTimeMs}
+        timeOffsetMs={timeOffsetMs}
+        timeMode={timeMode}
+        onSetNow={onSetTimeToNow}
+        onAdjustMinutes={onAdjustTimeMinutes}
+        onSetCustomDateTimeMs={onSetCustomDateTimeMs}
+      />
+
       {travelMode === 'DRIVING' && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <button
@@ -252,6 +281,8 @@ export const NavigateTab: React.FC<NavigateTabProps> = ({
         destination={destination}
         activeTravelMode={travelMode}
         activeTransitSubMode={transitSubMode}
+        departureTimeMs={routeDepartureTimeMs}
+        liveTimeMs={liveTimeMs}
         onSelectMode={onSelectComparisonMode}
       />
 
@@ -282,8 +313,12 @@ export const NavigateTab: React.FC<NavigateTabProps> = ({
         routes={routes}
         selectedRouteIndex={selectedRouteIndex}
         travelMode={travelMode}
+        liveTimeMs={liveTimeMs}
+        isDriving={isDriving}
         onSelectRouteIndex={onSelectRouteIndex}
         onInspect360={onInspect360}
+        onStartDrive={onStartDrive}
+        onStopDrive={onStopDrive}
       />
 
       {selectedRoute && selectedRoute.transitSegments.length > 0 && (

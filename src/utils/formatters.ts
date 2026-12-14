@@ -19,9 +19,16 @@ export function formatHoursDecimal(ms: number): string {
   return hours < 1 ? `${hours.toFixed(2)} hrs` : `${hours.toFixed(1)} hrs`;
 }
 
-export function formatArrivalClock(durationMs: number): string {
+export function formatArrivalClock(
+  durationMs: number,
+  baseTimeMs?: number
+): string {
   if (!Number.isFinite(durationMs) || durationMs <= 0) return '--:--';
-  const arrival = new Date(Date.now() + durationMs);
+  const base =
+    baseTimeMs !== undefined && Number.isFinite(baseTimeMs)
+      ? baseTimeMs
+      : Date.now();
+  const arrival = new Date(base + durationMs);
   return arrival.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
 }
 

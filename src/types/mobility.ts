@@ -75,6 +75,38 @@ export interface BusCorridor {
 
 export type TransitVehicleKind = 'bus' | 'tram' | 'train' | 'metro' | 'other';
 
+export type TimeMode = 'now' | 'adjusted' | 'fast_trace';
+
+export type TrafficSpeedLevel = 'NORMAL' | 'SLOW' | 'TRAFFIC_JAM';
+
+export interface TrafficIntervalSegment {
+  id: string;
+  speed: TrafficSpeedLevel;
+  startPolylinePointIndex: number;
+  endPolylinePointIndex: number;
+  startLocation: {lat: number; lng: number};
+  endLocation: {lat: number; lng: number};
+  distanceAlongRouteMeters: number;
+  lengthMeters: number;
+}
+
+export interface SpeedSignPoint {
+  id: string;
+  speedLimitKmh: number;
+  location: {lat: number; lng: number};
+  distanceAlongRouteMeters: number;
+  roadLabel: string;
+}
+
+export interface TransitStopPoint {
+  id: string;
+  name: string;
+  location: {lat: number; lng: number};
+  scheduledTimeMs: number | null;
+  kind: 'upstream' | 'board' | 'intermediate' | 'alight' | 'last_stop';
+  stopIndex: number;
+}
+
 export interface TransitSegmentInfo {
   id: string;
   stepIndex: number;
@@ -87,6 +119,8 @@ export interface TransitSegmentInfo {
   headsign: string | null;
   color: string;
   path: Array<{lat: number; lng: number}>;
+  upstreamPath: Array<{lat: number; lng: number}>;
+  stops: TransitStopPoint[];
   departureStopName: string | null;
   departureStopLocation: {lat: number; lng: number} | null;
   arrivalStopName: string | null;
@@ -134,6 +168,8 @@ export interface ComputedRouteOption {
   finalTransitStop: FinalTransitStopInfo | null;
   hazardsNearby: HazardReport[];
   busCorridorAlerts: BusCorridor[];
+  trafficIntervals: TrafficIntervalSegment[];
+  speedSigns: SpeedSignPoint[];
   congestionScore: number;
   viewport: google.maps.LatLngBounds | null;
   rawRoute: google.maps.routes.Route;

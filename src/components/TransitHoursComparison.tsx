@@ -29,6 +29,8 @@ interface TransitHoursComparisonProps {
   destination: {lat: number; lng: number} | null;
   activeTravelMode: TravelModeKey;
   activeTransitSubMode: TransitSubMode;
+  departureTimeMs: number | null;
+  liveTimeMs: number;
   onSelectMode: (
     travelMode: TravelModeKey,
     transitSubMode: TransitSubMode
@@ -70,6 +72,8 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
   destination,
   activeTravelMode,
   activeTransitSubMode,
+  departureTimeMs,
+  liveTimeMs,
   onSelectMode,
 }) => {
   const routesLib = useMapsLibrary('routes');
@@ -100,7 +104,8 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
 
     if (!routesLib) return;
 
-    const pairKey = `${originLat.toFixed(5)},${originLng.toFixed(5)}->${destLat.toFixed(5)},${destLng.toFixed(5)}`;
+    const depKey = departureTimeMs ?? 'now';
+    const pairKey = `${originLat.toFixed(5)},${originLng.toFixed(5)}->${destLat.toFixed(5)},${destLng.toFixed(5)}:${depKey}`;
     const fullKey = `${pairKey}:${calcNonce}`;
 
     if (calcNonce === 0 && cacheRef.current[pairKey]) {
@@ -123,7 +128,8 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
     void fetchTransitModeComparisons(
       routesLib,
       {lat: originLat, lng: originLng},
-      {lat: destLat, lng: destLng}
+      {lat: destLat, lng: destLng},
+      departureTimeMs
     ).then((resolved) => {
       if (cancelled) return;
       inFlightKeyRef.current = null;
@@ -137,7 +143,7 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [routesLib, originLat, originLng, destLat, destLng, calcNonce]);
+  }, [routesLib, originLat, originLng, destLat, destLng, departureTimeMs, calcNonce]);
 
   const fastestEasiest = useMemo(() => rankFastestEasiestMode(items), [items]);
 
@@ -308,7 +314,7 @@ export const TransitHoursComparison: React.FC<TransitHoursComparisonProps> = ({
                       {formatHoursDecimal(item.durationMillis)}
                     </div>
                     <div className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-                      Arr {formatArrivalClock(item.durationMillis)}
+                      Arr {formatArrivalClock(item.durationMillis, liveTimeMs)}
                     </div>
                   </>
                 ) : (

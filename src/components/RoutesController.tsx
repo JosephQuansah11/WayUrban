@@ -22,6 +22,7 @@ interface RoutesControllerProps {
   transitSubMode: TransitSubMode;
   avoidTolls: boolean;
   avoidHighways: boolean;
+  departureTimeMs: number | null;
   selectedRouteIndex: number;
   refreshNonce: number;
   hazards: HazardReport[];
@@ -43,6 +44,7 @@ export function RoutesController({
   transitSubMode,
   avoidTolls,
   avoidHighways,
+  departureTimeMs,
   selectedRouteIndex,
   refreshNonce,
   hazards,
@@ -174,6 +176,29 @@ export function RoutesController({
           poly.setMap(map);
           created.push(poly);
         });
+      } else if (travelMode === 'DRIVING') {
+        const lines = selected.createPolylines({
+          polylineOptions: (defaults, details) => {
+            const speed = details.speed;
+            const strokeColor =
+              speed === 'TRAFFIC_JAM'
+                ? '#DC2626'
+                : speed === 'SLOW'
+                  ? '#F59E0B'
+                  : primaryColor;
+            return {
+              ...defaults,
+              strokeColor,
+              strokeOpacity: 0.96,
+              strokeWeight: 8,
+              zIndex: speed === 'TRAFFIC_JAM' ? 13 : speed === 'SLOW' ? 12 : 10,
+            };
+          },
+        });
+        lines.forEach((poly) => {
+          poly.setMap(map);
+          created.push(poly);
+        });
       } else {
         const lines = selected.createPolylines();
         lines.forEach((poly) => {
@@ -222,7 +247,8 @@ export function RoutesController({
     if (!routesLib || !map) return;
 
     const effectiveSubMode = travelMode === 'TRANSIT' ? transitSubMode : 'ALL';
-    const requestKey = `${originLat.toFixed(5)},${originLng.toFixed(5)}->${destLat.toFixed(5)},${destLng.toFixed(5)}:${travelMode}:${effectiveSubMode}:${avoidTolls}:${avoidHighways}:${refreshNonce}`;
+    const depKey = departureTimeMs ?? 'now';
+    const requestKey = `${originLat.toFixed(5)},${originLng.toFixed(5)}->${destLat.toFixed(5)},${destLng.toFixed(5)}:${travelMode}:${effectiveSubMode}:${avoidTolls}:${avoidHighways}:${depKey}:${refreshNonce}`;
 
     if (
       lastFetchedKeyRef.current === requestKey &&
@@ -253,6 +279,10 @@ export function RoutesController({
         transitSubMode
       );
 
+      const canPassDepartureTime =
+        departureTimeMs !== null &&
+        (travelMode === 'TRANSIT' || departureTimeMs > Date.now() + 60000);
+
       const request: google.maps.routes.ComputeRoutesRequest = {
         origin: {lat: originLat, lng: originLng},
         destination: {lat: destLat, lng: destLng},
@@ -266,11 +296,16 @@ export function RoutesController({
           'viewport',
           'legs',
           'routeLabels',
+          'travelAdvisory',
         ],
         internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
+        ...(canPassDepartureTime
+          ? {departureTime: new Date(departureTimeMs)}
+          : {}),
         ...(travelMode === 'DRIVING'
           ? {
               routingPreference: 'TRAFFIC_AWARE_OPTIMAL',
+              extraComputations: ['TRAFFIC_ON_POLYLINE'],
               routeModifiers: {
                 avoidTolls,
                 avoidHighways,
@@ -354,6 +389,7 @@ export function RoutesController({
     transitSubMode,
     avoidTolls,
     avoidHighways,
+    departureTimeMs,
     refreshNonce,
   ]);
 

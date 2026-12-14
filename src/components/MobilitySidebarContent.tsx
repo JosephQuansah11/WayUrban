@@ -7,6 +7,7 @@ import type {
   HazardReport,
   LayerVisibility,
   StreetViewPoint,
+  TimeMode,
   TransitSubMode,
   TravelModeKey,
   VoiceLanguage,
@@ -41,11 +42,20 @@ interface MobilitySidebarContentProps {
   isLocating: boolean;
   mapCenter: {lat: number; lng: number};
   liveTimeMs: number;
+  timeOffsetMs: number;
+  timeMode: TimeMode;
+  routeDepartureTimeMs: number | null;
   tracePreviewActive: boolean;
+  isDriving: boolean;
   voiceAnnounceEnabled: boolean;
   voiceLanguage: VoiceLanguage;
+  onSetTimeToNow: () => void;
+  onAdjustTimeMinutes: (deltaMinutes: number) => void;
+  onSetCustomDateTimeMs: (targetMs: number) => void;
   onToggleTracePreview: () => void;
   onResetTracePreview: () => void;
+  onStartDrive: (simulate?: boolean) => void;
+  onStopDrive: () => void;
   onToggleVoiceAnnounce: () => void;
   onVoiceLanguageChange: (lang: VoiceLanguage) => void;
   onOriginTextChange: (val: string) => void;
@@ -119,11 +129,20 @@ export const MobilitySidebarContent: React.FC<MobilitySidebarContentProps> = (
         isLocating={props.isLocating}
         mapCenter={props.mapCenter}
         liveTimeMs={props.liveTimeMs}
+        timeOffsetMs={props.timeOffsetMs}
+        timeMode={props.timeMode}
+        routeDepartureTimeMs={props.routeDepartureTimeMs}
         tracePreviewActive={props.tracePreviewActive}
+        isDriving={props.isDriving}
         voiceAnnounceEnabled={props.voiceAnnounceEnabled}
         voiceLanguage={props.voiceLanguage}
+        onSetTimeToNow={props.onSetTimeToNow}
+        onAdjustTimeMinutes={props.onAdjustTimeMinutes}
+        onSetCustomDateTimeMs={props.onSetCustomDateTimeMs}
         onToggleTracePreview={props.onToggleTracePreview}
         onResetTracePreview={props.onResetTracePreview}
+        onStartDrive={props.onStartDrive}
+        onStopDrive={props.onStopDrive}
         onToggleVoiceAnnounce={props.onToggleVoiceAnnounce}
         onVoiceLanguageChange={props.onVoiceLanguageChange}
         onOriginTextChange={props.onOriginTextChange}

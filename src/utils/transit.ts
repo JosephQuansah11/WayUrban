@@ -3,12 +3,13 @@ import type {
   ComputedRouteOption,
   TransitComparisonItem,
   TransitSegmentInfo,
+  TransitStopPoint,
   TransitVehicleKind,
   Trip360Keyframe,
   VoiceLanguage,
 } from '../types/mobility';
 import {formatClockTime, formatCountdown} from './formatters';
-import {computeBearingDegrees, tracePathAtProgress} from './geo';
+import {computeBearingDegrees, offsetLatLng, tracePathAtProgress} from './geo';
 
 export interface LiveVehicleState {
   segment: TransitSegmentInfo;
@@ -16,8 +17,11 @@ export interface LiveVehicleState {
   progress01: number;
   position: {lat: number; lng: number};
   tracedPath: Array<{lat: number; lng: number}>;
+  upstreamTracedPath: Array<{lat: number; lng: number}>;
   countdownText: string;
   vehicleNumberLabel: string;
+  stopsAway: number;
+  currentStopLabel: string;
 }
 
 export function classifyTransitVehicle(
@@ -141,6 +145,139 @@ export function findBestRerouteAlternative(
   return null;
 }
 
+export function buildTransitStopsAndUpstream(params: {
+  segmentId: string;
+  vehicleKind: TransitVehicleKind;
+  lineCode: string;
+  headsign: string | null;
+  path: Array<{lat: number; lng: number}>;
+  departureStopName: string | null;
+  departureStopLocation: {lat: number; lng: number} | null;
+  arrivalStopName: string | null;
+  arrivalStopLocation: {lat: number; lng: number} | null;
+  departureTimeMs: number | null;
+  arrivalTimeMs: number | null;
+  stopCount: number;
+  isLastTransitLeg: boolean;
+}): {
+  stops: TransitStopPoint[];
+  upstreamPath: Array<{lat: number; lng: number}>;
+} {
+  const {
+    segmentId,
+    vehicleKind,
+    lineCode,
+    headsign,
+    path,
+    departureStopName,
+    departureStopLocation,
+    arrivalStopName,
+    arrivalStopLocation,
+    departureTimeMs,
+    arrivalTimeMs,
+    stopCount,
+    isLastTransitLeg,
+  } = params;
+
+  const boardLoc = departureStopLocation ?? path[0];
+  const alightLoc = arrivalStopLocation ?? path[path.length - 1];
+  if (!boardLoc || !alightLoc) {
+    return {stops: [], upstreamPath: []};
+  }
+
+  const stops: TransitStopPoint[] = [];
+  const upstreamPath: Array<{lat: number; lng: number}> = [];
+
+  const legDurationMs =
+    departureTimeMs !== null &&
+    arrivalTimeMs !== null &&
+    arrivalTimeMs > departureTimeMs
+      ? arrivalTimeMs - departureTimeMs
+      : Math.max(1, stopCount) * 180000;
+
+  const rawPerStopMs = legDurationMs / Math.max(1, stopCount);
+  const perStopMs =
+    vehicleKind === 'train'
+      ? Math.max(240000, Math.min(720000, rawPerStopMs))
+      : Math.max(120000, Math.min(360000, rawPerStopMs));
+
+  const upstreamSpacingMeters =
+    vehicleKind === 'train'
+      ? 1600
+      : vehicleKind === 'metro'
+        ? 600
+        : vehicleKind === 'tram'
+          ? 450
+          : 420;
+
+  const nextRef = path[Math.min(3, path.length - 1)] ?? alightLoc;
+  const forwardBearing = computeBearingDegrees(boardLoc, nextRef);
+  const reverseBearing = (forwardBearing + 180) % 360;
+
+  const upstreamCount = 3;
+  for (let i = upstreamCount; i >= 1; i--) {
+    const loc = offsetLatLng(
+      boardLoc,
+      reverseBearing,
+      upstreamSpacingMeters * i
+    );
+    upstreamPath.push(loc);
+    stops.push({
+      id: `${segmentId}-up-${i}`,
+      name:
+        i === upstreamCount
+          ? `Upstream Terminus (${lineCode})`
+          : `Upstream Stop -${i} (${lineCode})`,
+      location: loc,
+      scheduledTimeMs:
+        departureTimeMs !== null ? departureTimeMs - i * perStopMs : null,
+      kind: 'upstream',
+      stopIndex: -i,
+    });
+  }
+  upstreamPath.push(boardLoc);
+
+  stops.push({
+    id: `${segmentId}-board`,
+    name: departureStopName || 'Boarding Stop',
+    location: boardLoc,
+    scheduledTimeMs: departureTimeMs,
+    kind: 'board',
+    stopIndex: 0,
+  });
+
+  const intermediateCount =
+    stopCount > 1 ? Math.min(stopCount - 1, 24) : 0;
+  for (let i = 1; i <= intermediateCount; i++) {
+    const frac = i / (intermediateCount + 1);
+    const traced = tracePathAtProgress(path, frac);
+    const loc = traced.position ?? boardLoc;
+    const schedMs =
+      departureTimeMs !== null && arrivalTimeMs !== null
+        ? Math.round(departureTimeMs + (arrivalTimeMs - departureTimeMs) * frac)
+        : null;
+    stops.push({
+      id: `${segmentId}-mid-${i}`,
+      name: `Stop ${i} (${lineCode}${headsign ? ` → ${headsign}` : ''})`,
+      location: loc,
+      scheduledTimeMs: schedMs,
+      kind: 'intermediate',
+      stopIndex: i,
+    });
+  }
+
+  stops.push({
+    id: `${segmentId}-alight`,
+    name: arrivalStopName || 'Alighting Stop',
+    location: alightLoc,
+    scheduledTimeMs: arrivalTimeMs,
+    kind: isLastTransitLeg ? 'last_stop' : 'alight',
+    stopIndex: intermediateCount + 1,
+  });
+
+  return {stops, upstreamPath};
+}
+
 export function computeLiveVehicleStates(
   segments: TransitSegmentInfo[],
   liveTimeMs: number
@@ -154,29 +291,62 @@ export function computeLiveVehicleStates(
         ? `${seg.vehicleLabel} ${seg.lineCode} (#${seg.tripNumber})`
         : `${seg.vehicleLabel} ${seg.lineCode}`;
 
+      const startPos = seg.departureStopLocation ?? seg.path[0];
+
       if (depMs === null || arrMs === null || arrMs <= depMs) {
-        const startPos = seg.departureStopLocation ?? seg.path[0];
         return {
           segment: seg,
           status: 'approaching',
           progress01: 0,
           position: startPos,
           tracedPath: [startPos],
+          upstreamTracedPath: seg.upstreamPath,
           countdownText: 'Scheduled',
           vehicleNumberLabel,
+          stopsAway: 0,
+          currentStopLabel: `Scheduled at ${seg.departureStopName || 'stop'}`,
         };
       }
 
       if (liveTimeMs < depMs) {
-        const startPos = seg.departureStopLocation ?? seg.path[0];
+        const upstreamStops = seg.stops.filter((s) => s.kind === 'upstream');
+        const upstreamStartMs =
+          upstreamStops[0]?.scheduledTimeMs ?? depMs - 6 * 60000;
+        const approachSpan = Math.max(60000, depMs - upstreamStartMs);
+        const approachProgress = Math.max(
+          0,
+          Math.min(1, (liveTimeMs - upstreamStartMs) / approachSpan)
+        );
+        const upstreamPath =
+          seg.upstreamPath.length >= 2 ? seg.upstreamPath : [startPos];
+        const tracedUpstream = tracePathAtProgress(
+          upstreamPath,
+          approachProgress
+        );
+        const currentPos = tracedUpstream.position ?? upstreamPath[0] ?? startPos;
+        const stopsAway = Math.max(
+          1,
+          Math.ceil((1 - approachProgress) * Math.max(1, upstreamStops.length))
+        );
+        const timeLeftText = formatCountdown(depMs - liveTimeMs);
+
         return {
           segment: seg,
           status: 'approaching',
           progress01: 0,
-          position: startPos,
+          position: currentPos,
           tracedPath: [startPos],
-          countdownText: `In ${formatCountdown(depMs - liveTimeMs)}`,
+          upstreamTracedPath:
+            tracedUpstream.tracedPath.length >= 2
+              ? tracedUpstream.tracedPath
+              : upstreamPath,
+          countdownText: `In ${timeLeftText} · ${stopsAway} stop${stopsAway > 1 ? 's' : ''} away`,
           vehicleNumberLabel,
+          stopsAway,
+          currentStopLabel:
+            liveTimeMs >= upstreamStartMs
+              ? `En route to ${seg.departureStopName || 'your stop'} (${stopsAway} stop${stopsAway > 1 ? 's' : ''} away)`
+              : `At upstream terminus · Departs in ${timeLeftText}`,
         };
       }
 
@@ -189,21 +359,35 @@ export function computeLiveVehicleStates(
           progress01: 1,
           position: endPos,
           tracedPath: seg.path,
+          upstreamTracedPath: [],
           countdownText: seg.isLastTransitLeg ? 'At Last Stop' : 'Arrived',
           vehicleNumberLabel,
+          stopsAway: 0,
+          currentStopLabel: `Arrived at ${seg.arrivalStopName || 'stop'}`,
         };
       }
 
       const progress01 = (liveTimeMs - depMs) / (arrMs - depMs);
       const {position, tracedPath} = tracePathAtProgress(seg.path, progress01);
+      const nextStop = seg.stops.find(
+        (s) =>
+          s.kind !== 'upstream' &&
+          s.scheduledTimeMs !== null &&
+          s.scheduledTimeMs > liveTimeMs
+      );
       return {
         segment: seg,
         status: 'en_route',
         progress01,
         position: position ?? seg.path[0],
         tracedPath,
+        upstreamTracedPath: [],
         countdownText: `${formatCountdown(arrMs - liveTimeMs)} left`,
         vehicleNumberLabel,
+        stopsAway: 0,
+        currentStopLabel: nextStop
+          ? `Next stop: ${nextStop.name} (${formatClockTime(nextStop.scheduledTimeMs)})`
+          : `Approaching ${seg.arrivalStopName || 'stop'}`,
       };
     })
     .filter((v): v is LiveVehicleState => v !== null);

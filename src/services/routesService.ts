@@ -18,6 +18,11 @@ import {
   toLatLngLiteral,
 } from '../utils/geo';
 import {
+  buildRouteSpeedSigns,
+  buildTrafficIntervals,
+} from '../utils/driveTelemetry';
+import {
+  buildTransitStopsAndUpstream,
   classifyTransitVehicle,
   extractTransitSummary,
   getTransitSegmentColor,
@@ -70,8 +75,17 @@ export function buildComputedRouteOptions(
             line?.shortName || td.tripShortText || line?.name || label;
           const lineName = line?.name || `${label} ${lineCode}`;
 
+          const segId = `transit-${idx}-${steps.length}`;
+          const depLoc = toLatLngLiteral(td.departureStop?.location);
+          const arrLoc = toLatLngLiteral(td.arrivalStop?.location);
+          const depTimeMs = td.departureTime
+            ? td.departureTime.getTime()
+            : null;
+          const arrTimeMs = td.arrivalTime ? td.arrivalTime.getTime() : null;
+          const stopCountVal = td.stopCount ?? 0;
+
           transitInfo = {
-            id: `transit-${idx}-${steps.length}`,
+            id: segId,
             stepIndex: steps.length,
             vehicleKind: kind,
             vehicleLabel: label,
@@ -82,19 +96,19 @@ export function buildComputedRouteOptions(
             headsign: td.headsign ?? null,
             color,
             path: resolvedStepPath,
+            upstreamPath: [],
+            stops: [],
             departureStopName: td.departureStop?.name ?? null,
-            departureStopLocation: toLatLngLiteral(td.departureStop?.location),
+            departureStopLocation: depLoc,
             arrivalStopName: td.arrivalStop?.name ?? null,
-            arrivalStopLocation: toLatLngLiteral(td.arrivalStop?.location),
-            departureTimeMs: td.departureTime
-              ? td.departureTime.getTime()
-              : null,
-            arrivalTimeMs: td.arrivalTime ? td.arrivalTime.getTime() : null,
+            arrivalStopLocation: arrLoc,
+            departureTimeMs: depTimeMs,
+            arrivalTimeMs: arrTimeMs,
             headwayMinutes:
               td.headwayMillis && Number.isFinite(td.headwayMillis)
                 ? Math.max(1, Math.round(td.headwayMillis / 60000))
                 : null,
-            stopCount: td.stopCount ?? 0,
+            stopCount: stopCountVal,
             isLastTransitLeg: false,
           };
           transitSegments.push(transitInfo);
@@ -118,6 +132,25 @@ export function buildComputedRouteOptions(
     if (transitSegments.length > 0) {
       const lastSeg = transitSegments[transitSegments.length - 1];
       lastSeg.isLastTransitLeg = true;
+      transitSegments.forEach((seg) => {
+        const built = buildTransitStopsAndUpstream({
+          segmentId: seg.id,
+          vehicleKind: seg.vehicleKind,
+          lineCode: seg.lineCode,
+          headsign: seg.headsign,
+          path: seg.path,
+          departureStopName: seg.departureStopName,
+          departureStopLocation: seg.departureStopLocation,
+          arrivalStopName: seg.arrivalStopName,
+          arrivalStopLocation: seg.arrivalStopLocation,
+          departureTimeMs: seg.departureTimeMs,
+          arrivalTimeMs: seg.arrivalTimeMs,
+          stopCount: seg.stopCount,
+          isLastTransitLeg: seg.isLastTransitLeg,
+        });
+        seg.stops = built.stops;
+        seg.upstreamPath = built.upstreamPath;
+      });
       const trailingMs = steps
         .slice(lastSeg.stepIndex + 1)
         .reduce((acc, s) => acc + (s.durationMillis || 0), 0);
@@ -172,6 +205,9 @@ export function buildComputedRouteOptions(
           ? 'Shorter Alternate'
           : `Alternate ${idx}`;
 
+    const trafficIntervals = buildTrafficIntervals(route, pathCoords);
+    const speedSigns = buildRouteSpeedSigns(steps, travelMode);
+
     return {
       index: idx,
       summaryLabel,
@@ -186,6 +222,8 @@ export function buildComputedRouteOptions(
       finalTransitStop,
       hazardsNearby,
       busCorridorAlerts,
+      trafficIntervals,
+      speedSigns,
       congestionScore,
       viewport: route.viewport ?? null,
       rawRoute: route,
@@ -206,7 +244,8 @@ export function getAllowedTransitModes(
 export async function fetchTransitModeComparisons(
   routesLib: google.maps.RoutesLibrary,
   origin: {lat: number; lng: number},
-  destination: {lat: number; lng: number}
+  destination: {lat: number; lng: number},
+  departureTimeMs?: number | null
 ): Promise<TransitComparisonItem[]> {
   const settled = await Promise.allSettled(
     BELGIUM_MODE_SPECS.map(async (spec): Promise<TransitComparisonItem> => {
@@ -222,6 +261,9 @@ export async function fetchTransitModeComparisons(
           'legs',
         ],
         internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
+        ...(departureTimeMs && spec.travelMode === 'TRANSIT'
+          ? {departureTime: new Date(departureTimeMs)}
+          : {}),
         ...(spec.allowedTransitModes
           ? {
               transitPreference: {

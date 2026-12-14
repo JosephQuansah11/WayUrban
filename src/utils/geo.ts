@@ -45,6 +45,33 @@ export function computeBearingDegrees(
   return (toDeg(Math.atan2(y, x)) + 360) % 360;
 }
 
+export function offsetLatLng(
+  origin: {lat: number; lng: number},
+  bearingDeg: number,
+  distanceMeters: number
+): {lat: number; lng: number} {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const toDeg = (r: number) => (r * 180) / Math.PI;
+  const lat1 = toRad(origin.lat);
+  const lng1 = toRad(origin.lng);
+  const brng = toRad(bearingDeg);
+  const dByR = distanceMeters / R;
+
+  const lat2 = Math.asin(
+    Math.sin(lat1) * Math.cos(dByR) +
+      Math.cos(lat1) * Math.sin(dByR) * Math.cos(brng)
+  );
+  const lng2 =
+    lng1 +
+    Math.atan2(
+      Math.sin(brng) * Math.sin(dByR) * Math.cos(lat1),
+      Math.cos(dByR) - Math.sin(lat1) * Math.sin(lat2)
+    );
+
+  return {lat: toDeg(lat2), lng: toDeg(lng2)};
+}
+
 export function tracePathAtProgress(
   path: Array<{lat: number; lng: number}>,
   progress01: number

@@ -8,6 +8,8 @@ import {
 import {AlertTriangle, Bus, Compass, Navigation} from 'lucide-react';
 import {AuthModal} from './components/auth/AuthModal';
 import {BusCorridorsOverlay} from './components/BusCorridorsOverlay';
+import {DriveHudOverlay} from './components/drive/DriveHudOverlay';
+import {DriveMapOverlay} from './components/drive/DriveMapOverlay';
 import {HazardMarkersLayer} from './components/HazardMarkersLayer';
 import {HazardReportModal} from './components/HazardReportModal';
 import {AppHeader} from './components/layout/AppHeader';
@@ -29,6 +31,7 @@ import {StreetView360Panel} from './components/StreetView360Panel';
 import {TransitStopsOverlay} from './components/TransitStopsOverlay';
 import {DEFAULT_CENTER} from './constants/mobility';
 import {useDarkTheme} from './hooks/useDarkTheme';
+import {useDriveMode} from './hooks/useDriveMode';
 import {useGeolocation} from './hooks/useGeolocation';
 import {useGoogleAuth} from './hooks/useGoogleAuth';
 import {useLiveVehicleClock} from './hooks/useLiveVehicleClock';
@@ -161,10 +164,37 @@ export default function App() {
 
   const {
     effectiveLiveTimeMs,
+    routeDepartureTimeMs,
+    timeOffsetMs,
+    timeMode,
     tracePreviewActive,
+    setTimeToNow,
+    adjustTimeByMinutes,
+    setCustomDateTimeMs,
     toggleTracePreview,
     resetTracePreview,
   } = useLiveVehicleClock(selectedRoute);
+
+  const {
+    isDriving,
+    isSimulating,
+    followCamera,
+    driverPosition,
+    driverHeading,
+    driverSpeedKmh,
+    aheadState,
+    driveError,
+    setFollowCamera,
+    startDrive,
+    stopDrive,
+    toggleSimulation,
+  } = useDriveMode({
+    selectedRoute,
+    travelMode,
+    initialUserCoords: userCoords,
+    voiceAnnounceEnabled,
+    voiceLanguage,
+  });
 
   useEffect(() => {
     if (!liveAlert) return;
@@ -332,11 +362,20 @@ export default function App() {
       isLocating={isLocating}
       mapCenter={mapCenter}
       liveTimeMs={effectiveLiveTimeMs}
+      timeOffsetMs={timeOffsetMs}
+      timeMode={timeMode}
+      routeDepartureTimeMs={routeDepartureTimeMs}
       tracePreviewActive={tracePreviewActive}
+      isDriving={isDriving}
       voiceAnnounceEnabled={voiceAnnounceEnabled}
       voiceLanguage={voiceLanguage}
+      onSetTimeToNow={setTimeToNow}
+      onAdjustTimeMinutes={adjustTimeByMinutes}
+      onSetCustomDateTimeMs={setCustomDateTimeMs}
       onToggleTracePreview={toggleTracePreview}
       onResetTracePreview={resetTracePreview}
+      onStartDrive={startDrive}
+      onStopDrive={stopDrive}
       onToggleVoiceAnnounce={() =>
         setVoiceAnnounceEnabled((prev) => {
           if (prev) stopAnnouncementPlayback();
@@ -460,6 +499,9 @@ export default function App() {
               colorScheme={isDark ? 'DARK' : 'LIGHT'}
               internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
               onCameraChanged={handleCameraChanged}
+              onDragstart={() => {
+                if (isDriving) setFollowCamera(false);
+              }}
               onClick={handleMapClick}
               style={{width: '100%', height: '100%'}}
             >
@@ -478,6 +520,7 @@ export default function App() {
                 transitSubMode={transitSubMode}
                 avoidTolls={avoidTolls}
                 avoidHighways={avoidHighways}
+                departureTimeMs={routeDepartureTimeMs}
                 selectedRouteIndex={selectedRouteIndex}
                 refreshNonce={refreshNonce}
                 hazards={hazards}
@@ -502,7 +545,36 @@ export default function App() {
                 selectedRoute={selectedRoute}
                 liveTimeMs={effectiveLiveTimeMs}
               />
+              <DriveMapOverlay
+                selectedRoute={selectedRoute}
+                travelMode={travelMode}
+                isDriving={isDriving}
+                followCamera={followCamera}
+                driverPosition={driverPosition}
+                driverHeading={driverHeading}
+              />
             </GoogleMap>
+
+            {isDriving && aheadState && (
+              <DriveHudOverlay
+                aheadState={aheadState}
+                driverSpeedKmh={driverSpeedKmh}
+                isSimulating={isSimulating}
+                followCamera={followCamera}
+                voiceAnnounceEnabled={voiceAnnounceEnabled}
+                driveError={driveError}
+                effectiveLiveTimeMs={effectiveLiveTimeMs}
+                onToggleSimulation={toggleSimulation}
+                onRecenter={() => setFollowCamera(true)}
+                onToggleVoice={() =>
+                  setVoiceAnnounceEnabled((prev) => {
+                    if (prev) stopAnnouncementPlayback();
+                    return !prev;
+                  })
+                }
+                onStopDrive={stopDrive}
+              />
+            )}
 
             <MapQuickControls
               click360Mode={click360Mode}
